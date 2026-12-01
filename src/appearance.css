@@ -221,13 +221,26 @@ html[data-theme] .sheet-scroll::-webkit-scrollbar-corner { background: var(--sur
   .sheet-table {
     --sheet-index-width: 19px;
     --sheet-month-width: 57px;
-    --sheet-meter-width: 46px;
-    --sheet-power-width: 64px;
+    --sheet-meter-width: 60px;
+    --sheet-power-width: 68px;
     --sheet-rent-width: 60px;
-    --sheet-total-width: 58px;
+    --sheet-total-width: 82px;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
   }
   .sheet-table .sheet-number { padding-inline: 3px !important; }
-  .sheet-table .sheet-verification-row .sheet-cell-button { padding-inline: 1px; font-size: 9px; white-space: nowrap; }
+  .sheet-table .sheet-verification-row .sheet-cell-button {
+    padding-inline: 2px;
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .sheet-table .sheet-potential-value {
+    padding-inline: 5px !important;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  .sheet-table .sheet-potential-value small { white-space: normal; }
 }
 
 @media (min-width: 741px) and (pointer: fine) {

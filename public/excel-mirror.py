@@ -38,10 +38,7 @@ def records(snapshot, day):
     rent = defaultdict(lambda: Decimal(0))
     for payment in snapshot['payments']:
         period, prop = payment['period'], payment['propertyId']
-        # November on the Crimean apartment was explicitly authorized earlier.
-        if payment['kind'] == 'rent' and payment['date'] <= day and (
-            period >= START or (period, prop) == ('2026-11', 'p741')
-        ):
+        if payment['kind'] == 'rent' and payment['date'] <= day and period >= START:
             rubles = Decimal(str(payment['amount'])).quantize(Decimal('.01'))
             rent[(period, prop, 'rent')] += rubles / 1000
     values = dict(rent)
@@ -183,11 +180,10 @@ def mirror(source, snapshot, output, day):
             continue
         if cell.data_type not in ('n',) or (cell.value is not None and not isinstance(cell.value, (int, float))):
             raise ValueError(f'Expected an input cell at {cell.parent.title}!{cell.coordinate}.')
-        yellow = kind == 'rent'
         same = cell.value is not None and Decimal(str(cell.value)) == value
-        marked = cell.fill.patternType == 'solid' and cell.fill.fgColor.rgb == YELLOW
-        if not same or (yellow and not marked):
-            changes[cell.parent.title][cell.coordinate] = (value, yellow, cell.style_id)
+        # Yellow records a write by this sync. Leave matching manual entries alone.
+        if not same:
+            changes[cell.parent.title][cell.coordinate] = (value, cell.style_id)
 
     if not changes:
         return {'changed': {}, 'missing': sorted(missing), 'verified': True}
@@ -199,8 +195,8 @@ def mirror(source, snapshot, output, day):
         for sheet, cells in changes.items():
             path = parts[sheet]
             xml = archive.read(path).decode()
-            for address, (value, yellow, style) in cells.items():
-                xml = patch_cell(xml, address, value, make_yellow(style) if yellow else None)
+            for address, (value, style) in cells.items():
+                xml = patch_cell(xml, address, value, make_yellow(style))
             changed[path] = xml.encode()
         if updated_styles() != original_styles:
             changed['xl/styles.xml'] = updated_styles().encode()
@@ -226,8 +222,8 @@ def mirror(source, snapshot, output, day):
                 new = updated[sheet.title][old.coordinate]
                 change = changes.get(sheet.title, {}).get(old.coordinate)
                 if change:
-                    value, yellow, _ = change
-                    if Decimal(str(new.value)) != value or (yellow and new.fill.fgColor.rgb != YELLOW):
+                    value, _ = change
+                    if Decimal(str(new.value)) != value or new.fill.patternType != 'solid' or new.fill.fgColor.rgb != YELLOW:
                         raise ValueError(f'Verification failed at {sheet.title}!{old.coordinate}.')
                 elif new.value != old.value or new._style != old._style:
                     raise ValueError(f'Unexpected change at {sheet.title}!{old.coordinate}.')

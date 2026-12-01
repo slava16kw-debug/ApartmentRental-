@@ -155,8 +155,8 @@ html[data-theme] :is(.sheet-property-head small, .sheet-property-head button) { 
 .sheet-table .sheet-property-head .sheet-contract-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 7px 10px; }
 .sheet-table .sheet-property-head .sheet-rent-due { display: inline-flex; align-items: baseline; gap: 5px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--ink); font-size: .875rem; line-height: 1.3; font-weight: 500; }
 .sheet-table .sheet-property-head .sheet-rent-due strong { font-weight: 750; white-space: nowrap; }
-.sheet-table.sheet-readings-table thead tr:first-child th, .sheet-table.sheet-usage-table thead tr:first-child th { height: 96px; }
-.sheet-table.sheet-readings-table thead tr:nth-child(2) th, .sheet-table.sheet-usage-table thead tr:nth-child(2) th { top: 96px; }
+.sheet-table thead tr:first-child th { height: var(--sheet-group-height); }
+.sheet-table thead tr:nth-child(2) th { top: var(--sheet-group-height); }
 html[data-theme] .sheet-readings-table .sheet-rent-received.sheet-blue { background: var(--blue-head); color: var(--blue-ink); }
 html[data-theme] .sheet-readings-table .sheet-rent-received.sheet-gold { background: var(--gold-head); color: var(--gold-ink); }
 html[data-theme] .sheet-readings-table :is(.sheet-rent-zero, .sheet-rent-pending) { color: var(--muted); background: var(--surface-soft); }
@@ -169,7 +169,10 @@ html[data-theme] .sheet-table tbody .sheet-index.sheet-green { border-left-color
 html[data-theme] .sheet-table tfoot .sheet-year-total > * { color: var(--ink); border-top-color: var(--border); }
 html[data-theme] :is(.sheet-month-total, .sheet-table .sheet-potential-total > *, .sheet-method-summary .sheet-summary-pair > span) { background: var(--surface-soft); color: var(--ink-secondary); border-color: var(--border); }
 html[data-theme] :is(.sheet-running-total, .sheet-final-total, .sheet-totals-table .sheet-profit-row > *) { background: var(--mint-soft); color: var(--mint-ink); }
-html[data-theme] .sheet-contract-cell { color: var(--accent-ink); }
+html[data-theme] .sheet-table .sheet-contract-cell { color: var(--accent-ink); }
+html[data-theme] .sheet-verification-row > .sheet-total-note:last-child { background: var(--surface-soft); }
+html[data-theme] .sheet-legend .legend-received { background: var(--blue-head); border-color: var(--blue-line); }
+html[data-theme] .sheet-legend .legend-planned { background: var(--surface-soft); border-color: var(--border); }
 html[data-theme] .sheet-cell-button:hover { background: var(--surface-hover); color: var(--ink); }
 html[data-theme] .sheet-method-value { background: var(--green-soft); color: var(--green); border-color: var(--border); }
 html[data-theme] .sheet-method-transfer { background: var(--blue-soft); color: var(--blue-ink); }
@@ -185,6 +188,56 @@ html[data-theme] .sheet-scroll::-webkit-scrollbar { height: 9px; width: 9px; }
 html[data-theme] .sheet-scroll::-webkit-scrollbar-track { background: var(--surface-soft); }
 html[data-theme] .sheet-scroll::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 8px; }
 html[data-theme] .sheet-scroll::-webkit-scrollbar-corner { background: var(--surface-soft); }
+
+.sheet-scroll { container-type: inline-size; }
+.sheet-table {
+  --sheet-index-width: 22px;
+  --sheet-month-width: 65px;
+  --sheet-meter-width: 52px;
+  --sheet-power-width: 72px;
+  --sheet-rent-width: 69px;
+  --sheet-total-width: 74px;
+  --sheet-property-width: calc(var(--sheet-index-width) + var(--sheet-month-width) + 2 * var(--sheet-meter-width) + var(--sheet-power-width));
+  --sheet-group-height: 73px;
+  min-width: calc(var(--sheet-properties) * var(--sheet-property-width));
+}
+.sheet-table.sheet-readings-table {
+  min-width: calc(var(--sheet-properties) * var(--sheet-property-width) + var(--sheet-rentals) * var(--sheet-rent-width) + 3 * var(--sheet-total-width));
+}
+.sheet-table .sheet-col-num { width: var(--sheet-index-width); }
+.sheet-table .sheet-col-month { width: var(--sheet-month-width); }
+.sheet-table .sheet-col-reading { width: var(--sheet-meter-width); }
+.sheet-table .sheet-col-power { width: var(--sheet-power-width); }
+.sheet-table .sheet-col-rent { width: var(--sheet-rent-width); }
+.sheet-table .sheet-col-total { width: var(--sheet-total-width); }
+.sheet-table .sheet-property-head { padding: 8px 7px; }
+.sheet-table thead tr:nth-child(2) th { height: 42px; padding: 5px 2px; overflow-wrap: anywhere; }
+.sheet-table .sheet-property-head .sheet-contract-summary { gap: 4px 7px; }
+.sheet-table .sheet-number { padding-inline: 5px !important; }
+.sheet-table .sheet-cell-button { padding-inline: 4px; }
+.sheet-table .sheet-reading .sheet-cell-button { padding-inline: 0; }
+
+@container (max-width: 1150px) {
+  .sheet-table {
+    --sheet-index-width: 19px;
+    --sheet-month-width: 57px;
+    --sheet-meter-width: 46px;
+    --sheet-power-width: 64px;
+    --sheet-rent-width: 60px;
+    --sheet-total-width: 58px;
+  }
+  .sheet-table .sheet-number { padding-inline: 3px !important; }
+  .sheet-table .sheet-verification-row .sheet-cell-button { padding-inline: 1px; font-size: 9px; white-space: nowrap; }
+}
+
+@media (min-width: 741px) and (pointer: fine) {
+  .sheet-ledger-panel .sheet-caption { padding-block: 12px; }
+  .sheet-table tbody :is(th, td) { height: 30px; }
+  .sheet-table tbody .sheet-cell-button { min-height: 28px; padding-block: 3px; }
+  .sheet-table .sheet-rent small { line-height: 1.2; }
+  .sheet-table .sheet-verification-row > *,
+  .sheet-table .sheet-verification-row .sheet-cell-button { height: 30px; min-height: 29px; }
+}
 .reminder-button { position: relative; flex-shrink: 0; }
 .reminder-count { display: grid; place-items: center; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 20px; background: var(--accent); color: var(--accent-on, #191f29); font-size: 10px; font-weight: 750; }
 .reminder-list { display: grid; gap: 10px; }

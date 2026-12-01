@@ -1,3 +1,5 @@
+import { reminders } from './reminders.js';
+import { refreshReminderBadge, enableMobileReminders, disableMobileReminders } from './mobile-reminders.js';
 import { RESOURCES, CATEGORIES, MONTHS, uid, today, monthOf, money, number, addMonths, monthRange, dueDate, daysUntil, initialState, activeContract, contractForMonth, contractDueDay, paidFor, charges, finances, receivedRentPayments, paymentMethodKey, intervals, usage, validateState, demoState } from './domain.js';
 import { icon, buildingArt } from './icons.js';
 import { renderWorkbook, workbookYears } from './workbook.js';
@@ -19,6 +21,7 @@ const paymentDate = p => p.datePrecision === 'month' ? `${shortPeriod(monthOf(p.
 const resourceIcon = t => ({ water: 'drop', gas: 'flame', power: 'bolt' })[t];
 let authProvider = 'chatgpt';
 let state, realState, revision = 0, busy = false, demo = false, currentView = 'overview', meterTab = 'meters', paymentTab = 'charges', sidebarOpen = false;
+let openRemindersOnLoad = new URLSearchParams(location.search).has('reminders');
 const linkedYear = new URLSearchParams(location.search).get('year');
 const hasLinkedYear = /^20\d{2}$/.test(linkedYear || '');
 let filter = { year: hasLinkedYear ? linkedYear : today().slice(0, 4), month: hasLinkedYear ? 'all' : today().slice(5, 7), propertyId: 'all' };
@@ -40,6 +43,7 @@ async function boot() {
     const data = await r.json();
     if (!r.ok) throw Error(data.error || 'Не удалось загрузить данные.');
     state = validateState(data.state); revision = data.revision; authProvider = data.authProvider || 'chatgpt'; render();
+    if (openRemindersOnLoad) { openRemindersOnLoad = false; remindersPanel(); }
   } catch (e) {
     app.innerHTML = `<div class="loading"><span class="loading-mark"><img class="brand-logo" src="/icons/rental-house-v2-128.png" width="48" height="48" alt="" /></span><h2>Rental Apart KW</h2><p>${esc(e.message)}</p>${btn('Попробовать снова', 'retry', 'refresh', 'primary')}</div>`;
   }
@@ -63,6 +67,8 @@ function render() {
     const visibleIds = new Set(utilityItems(state, filter.propertyId).map(item => item.id));
     for (const id of utilitySelection) if (!visibleIds.has(id)) utilitySelection.delete(id);
   }
+  const reminderCount = demo ? 0 : reminders(state).length;
+  if (!demo) refreshReminderBadge(reminderCount);
   const rentalCount = state.properties.filter(p => p.use === 'rental').length;
   const annualCheck = finances(state, { year: filter.year });
   const reconciliationBanner = currentView !== 'utilities' && annualCheck.rentAdjustment ? `<div class="info-banner">${icon('info')}<span><strong>Сверка ${filter.year} года.</strong> Подтверждено ${money(annualCheck.rent)}, по месячным записям — ${money(annualCheck.recordedRent)}. Разница ${money(annualCheck.rentAdjustment)} включена только в общий годовой итог; по месяцам и квартирам пока не распределена.</span></div>` : '';
@@ -75,7 +81,7 @@ function render() {
       <div class="side-bottom"><div class="side-note">${icon('leaf')}<strong>Всё под контролем</strong>Показания, аренда и расходы — в одном месте.</div><div class="account"><span class="avatar">KW</span><div><strong>Личный кабинет</strong><p>Приватное пространство</p></div><a href="${authProvider === 'vercel' ? 'https://vercel.com/account' : '/signout-with-chatgpt?return_to=/'}" target="_top" title="${authProvider === 'vercel' ? 'Аккаунт Vercel' : 'Выйти'}" style="margin-left:auto">${icon(authProvider === 'vercel' ? 'user' : 'exit')}</a></div></div>
     </aside>
     <main class="main">
-      <div class="topbar"><div class="mobile-top-left"><button class="mobile-menu" data-action="menu" aria-label="Открыть меню" aria-controls="primary-sidebar" aria-expanded="${sidebarOpen}">${icon('menu')}</button><span class="mobile-brand"><img class="brand-logo" src="/icons/rental-house-v2-128.png" width="22" height="22" alt="" />Rental Apart KW</span><div class="breadcrumb">${icon('home')}<span>Rental Apart KW</span><span>/</span><strong>${esc(title)}</strong></div></div><div class="top-actions">${themeSelector()}<button class="text-button" data-action="demo">${icon(demo ? 'exit' : 'chart')}<span>${demo ? 'Выйти из примера' : 'Посмотреть пример'}</span></button><span class="sync"><i class="dot"></i>${demo ? 'Демо' : 'В облаке'}</span></div></div>
+      <div class="topbar"><div class="mobile-top-left"><button class="mobile-menu" data-action="menu" aria-label="Открыть меню" aria-controls="primary-sidebar" aria-expanded="${sidebarOpen}">${icon('menu')}</button><span class="mobile-brand"><img class="brand-logo" src="/icons/rental-house-v2-128.png" width="22" height="22" alt="" />Rental Apart KW</span><div class="breadcrumb">${icon('home')}<span>Rental Apart KW</span><span>/</span><strong>${esc(title)}</strong></div></div><div class="top-actions"><button type="button" class="icon-btn reminder-button" data-action="reminders" aria-label="Напоминания${reminderCount ? `: ${reminderCount}` : ''}" title="Напоминания">${icon('bell')}${reminderCount ? `<span class="reminder-count" aria-hidden="true">${reminderCount}</span>` : ''}</button>${themeSelector()}<button class="text-button" data-action="demo">${icon(demo ? 'exit' : 'chart')}<span>${demo ? 'Выйти из примера' : 'Посмотреть пример'}</span></button><span class="sync"><i class="dot"></i>${demo ? 'Демо' : 'В облаке'}</span></div></div>
       <header class="header"><div>${currentView === 'overview' ? '' : '<div class="eyebrow">RENTAL APART KW</div>'}<h1>${esc(title)}</h1><p class="subtitle">${currentView === 'overview' ? `${filter.year} год · ${state.properties.length} квартиры · ${rentalCount} в аренде · ${state.properties.length - rentalCount} для себя` : esc(subtitle)}</p></div><div class="header-actions">${currentView === 'utilities' ? `${btn('Все красные', 'utility-reset', 'refresh')}${btn('Добавить квитанцию', 'utility-item', 'plus', 'primary')}` : currentView === 'settings' ? btn('Резервная копия', 'backup', 'download') : `${btn('Внести показания', 'readings', 'gauge')}${btn('Расход', 'expense', 'plus')}${btn('Получена аренда', 'payment', 'plus', 'primary')}`}</div></header>
       ${demo ? `<div class="demo-banner">${icon('info')}<span><strong>Демонстрационные данные.</strong> Это пример интерфейса. Ваши реальные записи хранятся отдельно.</span><button class="text-button" data-action="demo">Вернуться к своим данным ${icon('arrow')}</button></div>` : ''}
       ${currentView === 'overview' ? workbookFilters() : !['settings', 'properties', 'utilities'].includes(currentView) ? filters() : ''}
@@ -512,8 +518,40 @@ function metricDetails(kind) {
   if (adjustment) rows.push({ annualReconciliation: true, label: 'Нераспределённая сверка годового итога', amount: adjustment });
   modal('Из чего складывается показатель', `${yearOnly ? filter.year + ' год' : filter.month === 'all' ? filter.year : shortPeriod(filter.year + '-' + filter.month)} · ${adjustment ? 'операции и сверка года' : 'только фактические операции'}`, rows.length ? `<div class="table-wrap"><table class="data-table"><thead><tr><th>Дата</th><th>Квартира</th><th>Операция</th><th>Сумма</th></tr></thead><tbody>${rows.map(r => `<tr><td>${r.annualReconciliation ? filter.year + ' год' : paymentDate(r)}</td><td>${r.annualReconciliation ? 'Не распределено' : esc(property(r.propertyId)?.title)}</td><td>${esc(r.label)}</td><td><strong class="${r.amount < 0 ? 'negative' : 'positive'}">${money(r.amount)}</strong></td></tr>`).join('')}</tbody></table></div>` : empty('Операций за период нет', 'После добавления платежей и расходов здесь будет подробный расчёт.', 'wallet'), null, { wide: true });
 }
+function remindersPanel() {
+  const items = demo ? [] : reminders(state);
+  const rows = items.map(item => {
+    const reading = item.type === 'readings';
+    const title = reading ? 'Внести показания' : 'Получить аренду';
+    const detail = reading ? esc(item.detail) : money(item.amount);
+    return `<div class="reminder-row"><div><strong>${title} · ${esc(item.title)}</strong><p>${shortDate(item.date)} · ${detail}</p></div><button class="btn" type="button" data-action="reminder-open" data-type="${item.type}" data-id="${esc(item.propertyId)}" data-period="${item.period || ''}" data-date="${item.date}">${reading ? 'Внести' : 'Записать оплату'}</button></div>`;
+  }).join('');
+  const deviceActions = demo ? '' : `<div class="reminder-device-actions">${btn('Включить на этом устройстве', 'reminders-enable', 'bell')}${btn('Выключить на этом устройстве', 'reminders-disable', 'close')}</div><p class="muted">Для значка на iPhone откройте приложение с экрана «Домой». На других устройствах метка зависит от поддержки браузером и настроек уведомлений.</p>`;
+  modal('Напоминания', 'Счётчики — 1-го числа. Аренда — в день оплаты по договору.', `<div class="reminder-list">${rows || '<p>Нет текущих напоминаний.</p>'}</div>${deviceActions}`, null);
+}
+
 async function handleAction(action, el) {
   const id = el?.dataset.id, period = el?.dataset.period;
+  if (action === 'reminders') return remindersPanel();
+  if (action === 'reminders-enable' || action === 'reminders-disable') {
+    el.disabled = true;
+    try {
+      if (action === 'reminders-enable') {
+        await enableMobileReminders();
+        refreshReminderBadge(reminders(state).length);
+        toast('Уведомления включены на этом устройстве');
+      } else {
+        await disableMobileReminders();
+        toast('Уведомления выключены на этом устройстве');
+      }
+    } finally { el.disabled = false; }
+    return;
+  }
+  if (action === 'reminder-open') {
+    closeModal();
+    if (el.dataset.type === 'readings') return readingsForm(id, el.dataset.date);
+    return paymentForm(id, period);
+  }
   if (action === 'utility-clear-selection') { utilitySelection.clear(); render(); return; }
   if (action === 'utility-bulk-color') {
     const ids = utilityItems(state, filter.propertyId).filter(item => utilitySelection.has(item.id)).map(item => item.id);
@@ -606,6 +644,12 @@ document.addEventListener('keydown', e => {
     const focusable = [...root.querySelectorAll('button,input,select,textarea,a[href]')].filter(x => !x.disabled && x.offsetParent !== null);
     if (e.shiftKey && document.activeElement === focusable[0]) { e.preventDefault(); focusable.at(-1)?.focus(); }
     else if (!e.shiftKey && document.activeElement === focusable.at(-1)) { e.preventDefault(); focusable[0]?.focus(); }
+  }
+});
+navigator.serviceWorker?.addEventListener('message', event => {
+  if (event.data?.type === 'rental-reminders' && !busy && !root.firstElementChild) {
+    openRemindersOnLoad = true;
+    boot();
   }
 });
 boot();

@@ -1,6 +1,8 @@
 import { readFile, readdir } from 'node:fs/promises';
 
 const contentTypes = {
+  '.js': 'text/javascript; charset=utf-8',
+  '.py': 'text/plain; charset=utf-8',
   '.png': 'image/png',
   '.ico': 'image/x-icon',
   '.svg': 'image/svg+xml',

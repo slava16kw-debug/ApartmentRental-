@@ -5,6 +5,7 @@ import css from 'app:css';
 import workbookCss from 'app:workbook-css';
 import publicFiles from 'app:public';
 import { initialState, validateState } from '../src/domain.js';
+import { handleReminderPush } from '../server/reminder-push.js';
 import { handlePortfolio } from '../server/portfolio-api.js';
 const publicAssets = new Map(Object.entries(JSON.parse(publicFiles)).map(([path, file]) => [path, {
   contentType: file.contentType,
@@ -13,12 +14,19 @@ const publicAssets = new Map(Object.entries(JSON.parse(publicFiles)).map(([path,
 
 const SECURITY = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'Cache-Control': 'no-store' };
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { ...SECURITY, 'Content-Type': 'application/json; charset=utf-8' } });
-export default {
+const worker = {
   async fetch(request, env) {
     const url = new URL(request.url);
     // This shared family workspace is intentionally deployed behind owner-private
     // Sites authentication. It must not be deployed to a public Worker endpoint.
     if (env.PRIVATE_SITE !== 'true') return json({ error: 'Не настроен приватный доступ приложения.' }, 503);
+    if (['/api/reminder-devices', '/api/reminder-devices/dispatch'].includes(url.pathname)) {
+      return handleReminderPush(request, env, async () => {
+        const portfolio = await worker.fetch(new Request(new URL('/api/portfolio', url)), env);
+        if (!portfolio.ok) throw Error('Portfolio is unavailable');
+        return (await portfolio.json()).state;
+      });
+    }
     if (url.pathname.startsWith('/api/')) {
       if (url.pathname === '/api/portfolio' && env.BLOB_READ_WRITE_TOKEN) return handlePortfolio(request, { token: env.BLOB_READ_WRITE_TOKEN, writeLocked: env.RENTAL_DATA_MIGRATION_LOCK === 'true' });
       if (url.pathname === '/api/portfolio' && request.method === 'PUT' && env.RENTAL_DATA_MIGRATION_LOCK === 'true') return json({ error: 'Обновляем хранилище. Сохраните запись ещё раз через минуту.' }, 503);
@@ -71,3 +79,5 @@ export default {
     return new Response(request.method === 'HEAD' ? null : content, { headers });
   },
 };
+
+export default worker;

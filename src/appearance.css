@@ -179,7 +179,19 @@ html[data-theme] :is(.sheet-year-tabs button, .sheet-year-tabs > span, .tabs but
 html[data-theme] .sheet-year-tabs button:hover { background: var(--surface-hover); }
 html[data-theme] .sheet-year-tabs button.active { background: var(--accent-soft); color: var(--accent-ink); }
 html[data-theme] .tabs button.active { color: var(--accent-ink); border-bottom-color: var(--accent); }
-html[data-theme] .sheet-scroll { scrollbar-color: var(--muted) var(--surface-soft); }
+html[data-theme] .sheet-readings-table :is(tbody, tfoot) .sheet-rental-expense { background: var(--surface-soft); color: var(--ink-secondary); }
+html[data-theme] .sheet-scroll { background: var(--surface-soft); scrollbar-color: var(--scroll-thumb) var(--surface-soft); --scroll-thumb: color-mix(in srgb, var(--muted) 53%, var(--surface-soft)); }
+html[data-theme] .sheet-scroll::-webkit-scrollbar { height: 9px; width: 9px; }
+html[data-theme] .sheet-scroll::-webkit-scrollbar-track { background: var(--surface-soft); }
+html[data-theme] .sheet-scroll::-webkit-scrollbar-thumb { background: var(--scroll-thumb); border-radius: 8px; }
+html[data-theme] .sheet-scroll::-webkit-scrollbar-corner { background: var(--surface-soft); }
+.reminder-button { position: relative; flex-shrink: 0; }
+.reminder-count { display: grid; place-items: center; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 20px; background: var(--accent); color: var(--accent-on, #191f29); font-size: 10px; font-weight: 750; }
+.reminder-list { display: grid; gap: 10px; }
+.reminder-row { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; border: 1px solid var(--border); border-radius: 9px; padding: 12px; }
+.reminder-row p { margin: 5px 0 0; color: var(--muted); font-size: .875rem; }
+.reminder-device-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 15px; }
+
 html[data-theme] .utility-card .utility-card-head { background: var(--blue-head); }
 html[data-theme] .utility-card.sand .utility-card-head { background: var(--gold-head); }
 html[data-theme] .utility-card.mint .utility-card-head { background: var(--mint-head); }

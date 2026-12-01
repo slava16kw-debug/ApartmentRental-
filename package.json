@@ -10,6 +10,7 @@
     "build:vercel": "node scripts/build-vercel.mjs"
   },
   "dependencies": {
+    "@block65/webcrypto-web-push": "2.0.0",
     "@vercel/blob": "2.9.0",
     "exceljs": "4.4.0",
     "undici": "6.23.0"

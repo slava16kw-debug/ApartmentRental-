@@ -21,7 +21,8 @@ function vacancySummary(state, vacancy, propertyId) {
 }
 
 export function workbookYears(state, selected) {
-  return [...new Set([today().slice(0, 4), String(selected), ...state.readings.map(r => r.date.slice(0, 4)), ...state.payments.map(p => p.date.slice(0, 4)), ...state.expenses.map(e => e.date.slice(0, 4))])].sort().reverse();
+  const readyYears = ['2027', today().slice(0, 4), String(selected)];
+  return [...new Set([...readyYears, ...state.readings.map(r => r.date.slice(0, 4)), ...state.payments.map(p => p.date.slice(0, 4)), ...state.expenses.map(e => e.date.slice(0, 4))])].sort().reverse();
 }
 export function workbookTheme(state, propertyId) {
   const index = state.properties.findIndex(p => p.id === propertyId);

@@ -35,12 +35,15 @@ function readingAt(state, propertyId, type, at) {
   const meterIds = new Set(state.meters.filter(m => m.propertyId === propertyId && m.type === type).map(m => m.id));
   return state.readings.filter(r => meterIds.has(r.meterId) && r.date === at).sort((a, b) => Number(!!state.meters.find(m => m.id === a.meterId)?.retired) - Number(!!state.meters.find(m => m.id === b.meterId)?.retired));
 }
-function readingCell(state, p, type, per) {
+function readingButton(state, p, type, per, missingLabel = '·') {
   const at = per + '-01', rows = readingAt(state, p.id, type, at), r = rows[0];
   const multi = rows.length > 1 ? ` · ${rows.length} прибора на дату, предыдущие показания доступны в истории` : '';
-  return `<td class="sheet-number sheet-reading ${workbookTheme(state, p.id)}" data-property="${esc(p.id)}" data-resource="${type}" data-period="${per}"><button type="button" class="sheet-cell-button ${r ? '' : 'sheet-empty-cell'}" data-action="${r ? 'edit-reading' : 'readings'}" data-id="${esc(r ? r.id : p.id)}" data-date="${at}" ${!r && at > today() ? 'disabled' : ''} title="${esc(`${p.title} · ${RESOURCES[type].label} на ${date(at)}${multi}${r ? ' · изменить показание' : ' · внести показание'}`)}">${r ? number(r.value) + (rows.length > 1 ? '*' : '') : '<span aria-hidden="true">·</span><span class="sr-only">Нет показания</span>'}</button></td>`;
+  return `<button type="button" class="sheet-cell-button ${r ? '' : 'sheet-empty-cell'}" data-action="${r ? 'edit-reading' : 'readings'}" data-id="${esc(r ? r.id : p.id)}" data-date="${at}" ${!r && at > today() ? 'disabled' : ''} title="${esc(`${p.title} · ${RESOURCES[type].label} на ${date(at)}${multi}${r ? ' · изменить показание' : ' · внести показание'}`)}">${r ? number(r.value) + (rows.length > 1 ? '*' : '') : `<span aria-hidden="true">${missingLabel}</span><span class="sr-only">Нет показания</span>`}</button>`;
 }
-function rentCell(state, p, per, allCharges) {
+function readingCell(state, p, type, per) {
+  return `<td class="sheet-number sheet-reading ${workbookTheme(state, p.id)}" data-property="${esc(p.id)}" data-resource="${type}" data-period="${per}">${readingButton(state, p, type, per)}</td>`;
+}
+function rentEntry(state, p, per, allCharges) {
   const payments = state.payments.filter(x => x.propertyId === p.id && x.kind === 'rent' && x.period === per && actual(x));
   const got = amount(payments), knownZero = zeroRecorded(state, p.id, per);
   const cs = allCharges.filter(c => c.propertyId === p.id && c.period === per && c.amount !== null);
@@ -50,7 +53,22 @@ function rentCell(state, p, per, allCharges) {
   const hasActual = payments.length > 0 || knownZero;
   const label = payments.length ? number(got) : knownZero ? '0' : expected ? `${number(expected)}<small>${per > monthOf(today()) ? 'план' : 'ожидается'}</small>` : '—';
   const title = hasActual ? `${p.title} · получено за ${MONTHS[Number(per.slice(5)) - 1].toLowerCase()}: ${money(got)}${got === 0 ? ' · поступления не было' : ''}${knownZero && !payments.length ? ' · отмечено в Excel' : ''}` : expected ? `${p.title} · ожидается ${money(expected)}, получение не отмечено` : `${p.title} · нет данных об оплате за этот месяц`;
-  return `<td class="sheet-rent ${workbookTheme(state, p.id)} ${hasActual ? got > 0 ? 'sheet-rent-received' : 'sheet-rent-zero' : 'sheet-rent-pending'}" data-property="${esc(p.id)}" data-period="${per}"><button type="button" class="sheet-cell-button" data-action="${action}" data-id="${esc(id)}" data-period="${per}" title="${esc(title)}">${label}</button></td>`;
+  const status = hasActual ? (got > 0 ? 'sheet-rent-received' : 'sheet-rent-zero') : 'sheet-rent-pending';
+  const button = `<button type="button" class="sheet-cell-button" data-action="${action}" data-id="${esc(id)}" data-period="${per}" title="${esc(title)}">${label}</button>`;
+  return { status, button };
+}
+function rentCell(state, p, per, allCharges) {
+  const { status, button } = rentEntry(state, p, per, allCharges);
+  return `<td class="sheet-rent ${workbookTheme(state, p.id)} ${status}" data-property="${esc(p.id)}" data-period="${per}">${button}</td>`;
+}
+function monthlyCards(state, properties, selectedPeriod, allCharges) {
+  return `<section class="monthly-cards" aria-label="Показания и аренда за месяц">${properties.map(p => {
+    const rent = p.use === 'rental' ? rentEntry(state, p, selectedPeriod, allCharges) : null;
+    return `<article class="monthly-card ${workbookTheme(state, p.id)}"><h3>${esc(p.title)}</h3><dl>
+      ${types.map(type => `<div><dt>${RESOURCES[type].label}, ${RESOURCES[type].unit}</dt><dd>${readingButton(state, p, type, selectedPeriod, '—')}</dd></div>`).join('')}
+      ${rent ? `<div class="monthly-rent ${rent.status}"><dt>Аренда, ₽</dt><dd>${rent.button}</dd></div>` : ''}
+    </dl></article>`;
+  }).join('')}</section>`;
 }
 function groupHead(state, p, span) {
   const c = activeContract(state, p.id), theme = workbookTheme(state, p.id);
@@ -81,7 +99,7 @@ function potentialRow(state, properties, yearly, potential) {
     return `<th colspan="2" class="${workbookTheme(state, p.id)}" scope="row">Потенциал за год</th><td colspan="3" class="sheet-total-note ${workbookTheme(state, p.id)}" title="${esc(detail)}">Полная загрузка · ${formula}</td><td class="sheet-rent-year ${workbookTheme(state, p.id)}" data-potential-property="${esc(p.id)}" title="${esc(detail)}">${estimate.rent === null ? '—' : number(estimate.rent)}</td>`;
   }).join('')}<td class="sheet-potential-value" data-potential="rent" title="Потенциальная аренда за все 12 месяцев без простоев">${potential.rent === null ? '—' : number(potential.rent)}</td><td class="sheet-number sheet-rental-expense" title="Уже оплаченные расходы по аренде; будущие расходы не рассчитаны">${number(yearly.expenses)}</td><td class="sheet-potential-value" data-potential="profit" title="Потенциальная аренда + внесённые возмещения − уже оплаченные расходы по аренде">${profit === null ? '—' : number(profit) + '<small>по внесённым расходам</small>'}</td></tr>`;
 }
-export function renderWorkbook(state, filter) {
+export function renderWorkbook(state, filter, { mode = 'year', month = today().slice(5, 7) } = {}) {
   const properties = filter.propertyId === 'all' ? state.properties : state.properties.filter(p => p.id === filter.propertyId);
   const year = String(filter.year), yearly = finances(state, { year, propertyId: filter.propertyId });
   const potential = rentPotential(state, { year, propertyId: filter.propertyId });
@@ -103,7 +121,8 @@ export function renderWorkbook(state, filter) {
     accumulated += f.profit;
     return { per, f, accumulated, hasFinancialData: f.expenses !== 0 || f.reimbursements !== 0 || state.payments.some(p => ['rent', 'reimbursement'].includes(p.kind) && actual(p) && monthOf(p.date) === per && (filter.propertyId === 'all' || p.propertyId === filter.propertyId)) || (state.importHistory || []).some(b => b.zeroReceipts?.some(x => x.period === per && (filter.propertyId === 'all' || x.propertyId === filter.propertyId))) };
   });
-  return `<section class="workbook" aria-label="Годовой лист показаний и аренды">
+  return `<section class="workbook" data-workbook-mode="${mode}" aria-label="Годовой лист показаний и аренды">
+    ${mode === 'year' ? '' : monthlyCards(state, properties, `${year}-${month}`, allCharges)}
     <div class="sheet-summary sheet-summary-financial" aria-label="Годовая финансовая сводка">
       <div class="sheet-summary-pair summary-potential"><span>Потенциальная аренда${icon('building')}</span><strong class="sheet-potential-summary" data-summary="rent-potential" title="За все 12 месяцев при полной загрузке, по договорам и истории арендных платежей">${potential.rent === null ? '—' : money(potential.rent)}</strong><small class="summary-hint">12 месяцев без простоев</small><div class="occupancy-completion">${summaryCompletion('Получено от потенциала', receivedRatio, 'rent-percent', `${money(yearly.rent)} ÷ ${potential.rent === null ? 'неизвестный потенциал' : money(potential.rent)} × 100%`)}<p class="occupancy-profit-note" title="Потенциальная аренда + полученные возмещения − уже оплаченные расходы. Будущие расходы не учтены.">Прибыль по текущим расходам: <b data-summary="potential-profit">${potentialProfit === null ? '—' : money(potentialProfit)}</b></p></div></div>
       <div class="sheet-summary-pair summary-occupancy"><span>Аренда с учётом простоя${icon('calendar')}</span><strong class="sheet-occupied-value" data-summary="occupied-plan" title="${esc(occupiedDetail)}. План за ${year} год по договорам и архивной аренде; свободные месяцы не начисляются.">${money(occupiedPlan.rent)}</strong><small class="summary-hint">План аренды на ${year} год</small><div class="occupancy-completion">${summaryCompletion('Выполнение плана', occupiedRatio, 'occupied-percent', `${money(yearly.rent)} ÷ ${money(occupiedPlan.rent)} × 100%`)}<p class="occupancy-profit-note" title="План аренды + полученные возмещения − уже оплаченные расходы по сдаваемым квартирам. Будущие расходы не учтены.">Прибыль по текущим расходам: <b data-summary="occupied-profit">${money(occupiedProfit)}</b></p>${vacancySummary(state, vacancy, filter.propertyId)}</div></div>

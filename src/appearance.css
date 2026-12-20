@@ -355,3 +355,34 @@ html[data-theme] #toast { background: var(--ink); color: var(--surface); }
   .sheet-app .mobile-top-left { gap: 7px; }
   .sheet-app .top-actions { gap: 7px; }
 }
+
+.workbook-filters { flex-wrap: wrap; }
+.monthly-cards { display: none; gap: 12px; margin-bottom: 20px; }
+.workbook[data-workbook-mode="month"] .monthly-cards { display: grid; }
+.workbook[data-workbook-mode="month"] :is(.sheet-ledger-panel, .sheet-legend, .sheet-potential-note) { display: none; }
+.monthly-card {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-top: 2px solid var(--property-line, var(--border));
+  border-radius: 12px;
+  background: var(--surface);
+}
+.monthly-card.sheet-blue { --property-line: var(--blue-line); }
+.monthly-card.sheet-gold { --property-line: var(--gold-line); }
+.monthly-card.sheet-green { --property-line: var(--mint-line); }
+.monthly-card h3 { margin: 0 0 7px; color: var(--ink); font-size: .95rem; }
+.monthly-card dl { margin: 0; }
+.monthly-card dl > div { display: grid; grid-template-columns: 1fr minmax(75px, auto); align-items: center; border-top: 1px solid var(--border); }
+.monthly-card dt { font-size: .875rem; }
+.monthly-card dd { margin: 0; }
+.monthly-card .sheet-cell-button { min-height: 44px; font-size: .9rem; }
+.monthly-card .sheet-rent-pending small { display: block; color: var(--muted); }
+.monthly-card .sheet-rent-received .sheet-cell-button { color: var(--green); }
+@media (max-width: 740px) {
+  .workbook[data-workbook-mode="auto"] .monthly-cards { display: grid; }
+  .workbook[data-workbook-mode="auto"] :is(.sheet-ledger-panel, .sheet-legend, .sheet-potential-note) { display: none; }
+}
+@media (min-width: 741px) {
+  .monthly-cards { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+}

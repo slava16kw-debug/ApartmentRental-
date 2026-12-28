@@ -1,5 +1,6 @@
 import { today } from '../src/domain.js';
 import { actionFromCommand, applyTelegramDraft, describeAction, helpText, reminderText, telegramDeadlineText, telegramReminderSamples } from './telegram-actions.js';
+import { previousReportMonth, scheduledTelegramReports, telegramReport } from './telegram-reports.js';
 import { recognizeTelegramPhoto } from './telegram-vision.js';
 
 function telegramClient(token) {
@@ -111,6 +112,19 @@ async function processMessage(config, update, telegram, portfolio) {
   }
   const { state, revision } = await portfolio.read();
   if (['/help', '/start', '/list'].includes(content)) { await send(helpText(state)); return; }
+  const report = content.match(/^\/(month|year)(?:@\w+)?(?:\s+(\S+))?$/);
+  if (report) {
+    const day = today();
+    const period = report[2] || (report[1] === 'month' ? previousReportMonth(day) : day.slice(0, 4));
+    let text;
+    try {
+      if (period.length !== (report[1] === 'month' ? 7 : 4)) throw Error('Проверьте формат в /help.');
+      text = telegramReport(state, period, day);
+    } catch (error) { await send(error.message); return; }
+    await send(text);
+    config.lastDelivery = new Date().toISOString();
+    return;
+  }
   if (content === '/due') {
     await send(reminderText(state, today()) || 'Текущих напоминаний нет.');
     config.lastDueReply = new Date().toISOString();
@@ -198,6 +212,28 @@ export async function handleTelegram(request, env, portfolio) {
     try {
       if (!tick) {
         const body = await request.json();
+        if (typeof body.reportRequestId === 'string' && /^[a-f0-9-]{36}$/.test(body.reportRequestId)) {
+          if (!config.chat || !config.token) return reply({ error: 'Сначала привяжите личный чат Telegram.' }, 409);
+          const day = today();
+          if (config.reportRequest?.id !== body.reportRequestId) {
+            config.reportRequest = { id: body.reportRequestId, day, sent: [] };
+          }
+          const { state } = await portfolio.read();
+          const telegram = telegramClient(config.token);
+          const requestDay = config.reportRequest.day;
+          for (const period of [previousReportMonth(requestDay), requestDay.slice(0, 4)]) {
+            if (config.reportRequest.sent.includes(period)) continue;
+            try {
+              await telegram('sendMessage', { chat_id: Number(config.chat), text: telegramReport(state, period, requestDay) });
+            } catch {
+              return reply({ sent: config.reportRequest.sent, error: 'Telegram отклонил отчёт.' }, 502);
+            }
+            config.reportRequest.sent.push(period);
+            config.lastDelivery = new Date().toISOString();
+            await save();
+          }
+          return reply({ sent: config.reportRequest.sent, asOf: requestDay });
+        }
         if (typeof body.testReminderId === 'string' && /^[a-f0-9-]{36}$/.test(body.testReminderId)) {
           if (!config.chat || !config.token) return reply({ error: 'Сначала привяжите личный чат Telegram.' }, 409);
           if (config.reminderTest?.id !== body.testReminderId) {
@@ -260,6 +296,20 @@ export async function handleTelegram(request, env, portfolio) {
           config.lastDelivery = new Date().toISOString();
         }
         config.reminderDay = day;
+        await save();
+      }
+      if (config.chat && Number(moscowHour) >= 9) {
+        const pending = scheduledTelegramReports(day).filter(period => period !== config.sentReportPeriods?.[period.length]);
+        if (pending.length) {
+          const { state } = await portfolio.read();
+          config.sentReportPeriods ||= {};
+          for (const period of pending) {
+            await telegram('sendMessage', { chat_id: Number(config.chat), text: telegramReport(state, period, day) });
+            config.sentReportPeriods[period.length] = period;
+            config.lastDelivery = new Date().toISOString();
+            await save();
+          }
+        }
       }
       config.lastRun = new Date().toISOString();
       await save();

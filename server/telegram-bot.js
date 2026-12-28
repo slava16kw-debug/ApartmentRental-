@@ -1,5 +1,5 @@
 import { today } from '../src/domain.js';
-import { actionFromCommand, applyTelegramDraft, describeAction, helpText, reminderText } from './telegram-actions.js';
+import { actionFromCommand, applyTelegramDraft, describeAction, helpText, reminderText, telegramDeadlineText, telegramReminderSamples } from './telegram-actions.js';
 import { recognizeTelegramPhoto } from './telegram-vision.js';
 
 function telegramClient(token) {
@@ -198,6 +198,26 @@ export async function handleTelegram(request, env, portfolio) {
     try {
       if (!tick) {
         const body = await request.json();
+        if (typeof body.testReminderId === 'string' && /^[a-f0-9-]{36}$/.test(body.testReminderId)) {
+          if (!config.chat || !config.token) return reply({ error: 'Сначала привяжите личный чат Telegram.' }, 409);
+          if (config.reminderTest?.id !== body.testReminderId) {
+            config.reminderTest = { id: body.testReminderId, sent: 0 };
+          }
+          const telegram = telegramClient(config.token);
+          while (config.reminderTest.sent < telegramReminderSamples.length) {
+            try {
+              await telegram('sendMessage', {
+                chat_id: Number(config.chat), text: telegramReminderSamples[config.reminderTest.sent],
+              });
+            } catch {
+              return reply({ sent: config.reminderTest.sent, error: 'Telegram отклонил тестовое сообщение.' }, 502);
+            }
+            config.reminderTest.sent++;
+            config.lastDelivery = new Date().toISOString();
+            await save();
+          }
+          return reply({ sent: config.reminderTest.sent });
+        }
         if (body.verifyKeys === true) {
           const keys = await verifyKeys(config);
           let delivery = config.chat ? 'unchecked' : 'unpaired';
@@ -234,7 +254,7 @@ export async function handleTelegram(request, env, portfolio) {
       const moscowHour = new Intl.DateTimeFormat('en-GB', {timeZone:'Europe/Moscow', hour:'2-digit', hourCycle:'h23'}).format(new Date());
       if (config.chat && Number(moscowHour) >= 9 && config.reminderDay !== day) {
         const { state } = await portfolio.read();
-        const text = reminderText(state, day, true);
+        const text = telegramDeadlineText(state, day);
         if (text) {
           await telegram('sendMessage', { chat_id: Number(config.chat), text: `Rental Apart KW\n${text}` });
           config.lastDelivery = new Date().toISOString();

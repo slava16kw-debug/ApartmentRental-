@@ -583,6 +583,7 @@ function telegramSettingsContent(status, notice = '') {
     ? `<p>В Telegram Web войдите в свой аккаунт и отправьте боту <strong>/due</strong>. Вернитесь сюда, нажмите «Проверить подключение», затем «Это мой чат» рядом со своим именем.</p>${status.pairCommand ? `<label class="form-field">Одноразовая команда для привязки без подтверждения в настройках<input aria-label="Команда привязки Telegram" value="${esc(status.pairCommand)}" readonly spellcheck="false"></label>` : ''}` : '';
   const vision = 'Ключ нужен для распознавания фото. Фото и названия квартир обрабатываются OpenAI API.';
   return `<ul class="telegram-status" aria-label="Состояние подключения">${connection}</ul>${controls}${candidates}${pairing}
+    ${status.paired ? '<p>Бот напоминает за день до срока и в день срока, если запись ещё нужна.</p>' : ''}
     <p class="telegram-notice" role="status">${esc(notice)}</p>
     <div class="form-grid">${input('telegramToken', status.configured ? 'Заменить токен Telegram' : 'Токен от BotFather', '', 'password', `autocomplete="new-password" ${status.configured ? '' : 'required'}`, true)}${input('visionKey', 'Ключ OpenAI для фото', '', 'password', 'autocomplete="new-password"', true, vision)}</div>`;
 }

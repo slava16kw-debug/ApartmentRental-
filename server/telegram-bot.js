@@ -29,6 +29,9 @@ function publicStatus(config) {
   return {
     configured: Boolean(config.token), paired: Boolean(config.chat), vision: Boolean(config.visionKey),
     link: link && pairCode ? link + '?start=' + pairCode : link,
+    webLink: config.username ? 'https://web.telegram.org/a/#@' + config.username : null,
+    pairWindow: Boolean(pairCode),
+    lastDelivery: config.lastDelivery || null,
     pairCommand: pairCode ? '/pair ' + pairCode : null,
     lastDueReply: config.lastDueReply || null,
     candidates: pairCode ? (config.candidates || []).map(({ id, label }) => ({ id, label })) : [],
@@ -46,9 +49,10 @@ async function configure(config, body, portfolio) {
     const { state } = await portfolio.read();
     const due = reminderText(state, today()) || 'Текущих напоминаний нет.';
     await telegram('sendMessage', {
-      chat_id: candidate.id, text: 'Telegram подключён к Rental Apart KW.\n\n' + due,
+      chat_id: Number(candidate.id), text: 'Telegram подключён к Rental Apart KW.\n\n' + due,
     });
-    const connected = { ...config, chat: candidate.id, lastDueReply: new Date().toISOString() };
+    const now = new Date().toISOString();
+    const connected = { ...config, chat: candidate.id, lastDueReply: now, lastDelivery: now };
     delete connected.candidates;
     delete connected.pairCode;
     delete connected.pairUntil;
@@ -79,13 +83,14 @@ async function processMessage(config, update, telegram, portfolio) {
   if (message?.chat?.type !== 'private' || message.chat.id !== message.from?.id) return;
   const chat = String(message.chat.id);
   const content = (message.text || message.caption || '').trim().slice(0, 1000);
-  const send = text => telegram('sendMessage', { chat_id: chat, text, link_preview_options: { is_disabled: true } });
+  const send = text => telegram('sendMessage', { chat_id: Number(chat), text, link_preview_options: { is_disabled: true } });
   if (!config.chat) {
     const match = content.match(/^\/(?:start|pair)(?:@([a-zA-Z0-9_]+))?\s+([a-f0-9]{32})$/);
     if (config.pairUntil > Date.now() && match?.[2] === config.pairCode &&
         (!match[1] || match[1].toLowerCase() === config.username.toLowerCase())) {
       await send('Telegram подключён к Rental Apart KW. Отправьте /help, чтобы увидеть команды.');
       config.chat = chat;
+      config.lastDelivery = new Date().toISOString();
       delete config.pairCode;
       delete config.pairUntil;
       delete config.candidates;
@@ -109,6 +114,7 @@ async function processMessage(config, update, telegram, portfolio) {
   if (content === '/due') {
     await send(reminderText(state, today()) || 'Текущих напоминаний нет.');
     config.lastDueReply = new Date().toISOString();
+    config.lastDelivery = config.lastDueReply;
     return;
   }
   if (content.startsWith('/yes')) {
@@ -192,7 +198,26 @@ export async function handleTelegram(request, env, portfolio) {
     try {
       if (!tick) {
         const body = await request.json();
-        if (body.verifyKeys === true) return reply({ ...publicStatus(config), keys: await verifyKeys(config) });
+        if (body.verifyKeys === true) {
+          const keys = await verifyKeys(config);
+          let delivery = config.chat ? 'unchecked' : 'unpaired';
+          if (body.testDelivery === true && keys.bot === 'ok' && config.chat) {
+            // Reuse a recent successful send so repeated clicks do not flood the chat.
+            if (Date.now() - Date.parse(config.lastDelivery) < 60_000) {
+              delivery = 'ok';
+            } else {
+              try {
+                await telegramClient(config.token)('sendMessage', {
+                  chat_id: Number(config.chat), text: 'Rental Apart KW · Проверка подключения прошла.',
+                });
+                config.lastDelivery = new Date().toISOString();
+                delivery = 'ok';
+                await save();
+              } catch { delivery = 'error'; }
+            }
+          }
+          return reply({ ...publicStatus(config), keys, delivery });
+        }
         config = await configure(config, body, portfolio);
         await save();
         return reply(publicStatus(config));
@@ -210,7 +235,10 @@ export async function handleTelegram(request, env, portfolio) {
       if (config.chat && Number(moscowHour) >= 9 && config.reminderDay !== day) {
         const { state } = await portfolio.read();
         const text = reminderText(state, day, true);
-        if (text) await telegram('sendMessage', { chat_id: config.chat, text: `Rental Apart KW\n${text}` });
+        if (text) {
+          await telegram('sendMessage', { chat_id: Number(config.chat), text: `Rental Apart KW\n${text}` });
+          config.lastDelivery = new Date().toISOString();
+        }
         config.reminderDay = day;
       }
       config.lastRun = new Date().toISOString();

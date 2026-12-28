@@ -386,3 +386,12 @@ html[data-theme] #toast { background: var(--ink); color: var(--surface); }
 @media (min-width: 741px) {
   .monthly-cards { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
 }
+
+.telegram-status { list-style: none; padding: 0; margin: 0 0 14px; display: grid; gap: 8px; }
+.telegram-status li { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border: 1px solid var(--border); border-radius: 9px; }
+.telegram-status li > span { display: grid; place-items: center; width: 24px; height: 24px; flex: 0 0 24px; border-radius: 50%; background: var(--surface-soft); color: var(--muted); font-weight: 750; }
+.telegram-status li[data-status="ok"] > span { background: var(--green-soft); color: var(--green); }
+.telegram-status li[data-status="error"] > span { background: var(--red-soft); color: var(--red); }
+.telegram-status small { display: block; margin-top: 2px; color: var(--muted); font-size: .75rem; }
+[data-telegram-settings] > p { margin: 12px 0; }
+.telegram-notice:empty { display: none; }

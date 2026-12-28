@@ -228,14 +228,22 @@ function empty(title, description, ic, button, action) { return `<div class="emp
 
 let modalFocus;
 function closeModal() { root.innerHTML = ''; document.body.style.overflow = ''; modalFocus?.focus?.(); }
-function modal(title, subtitle, body, submit, { wide = false, submitLabel = 'Сохранить', footer = '' } = {}) {
+function modal(title, subtitle, body, submit, { wide = false, submitLabel = 'Сохранить', footer = '', stayOpen = false, closeLabel = 'Отмена' } = {}) {
   modalFocus = document.activeElement;
-  root.innerHTML = `<div class="modal-backdrop"><section class="modal ${wide ? 'wide' : ''}" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div class="modal-header"><div><h2 id="modal-title">${title}</h2><p>${subtitle}</p></div><button class="icon-btn" data-action="close" aria-label="Закрыть">${icon('close')}</button></div><form id="active-form" style="display:contents"><div class="modal-body">${body}<div class="form-error" role="alert" id="form-error"></div></div><div class="modal-footer">${footer}<button class="btn" type="button" data-action="close">Отмена</button>${submit ? `<button class="btn primary" type="submit">${icon('check')}${submitLabel}</button>` : ''}</div></form></section></div>`;
+  root.innerHTML = `<div class="modal-backdrop"><section class="modal ${wide ? 'wide' : ''}" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div class="modal-header"><div><h2 id="modal-title">${title}</h2><p>${subtitle}</p></div><button class="icon-btn" data-action="close" aria-label="Закрыть">${icon('close')}</button></div><form id="active-form" style="display:contents"><div class="modal-body">${body}<div class="form-error" role="alert" id="form-error"></div></div><div class="modal-footer">${footer}<button class="btn" type="button" data-action="close">${closeLabel}</button>${submit ? `<button class="btn primary" type="submit">${icon('check')}${submitLabel}</button>` : ''}</div></form></section></div>`;
   document.body.style.overflow = 'hidden';
   root.querySelector('input,select,textarea,button')?.focus();
   if (submit) document.querySelector('#active-form').addEventListener('submit', async e => {
     e.preventDefault(); const form = e.currentTarget, error = document.querySelector('#form-error'); error.textContent = '';
-    try { await submit(new FormData(form), form); closeModal(); } catch (err) { error.textContent = err.message; error.scrollIntoView({ block: 'nearest' }); }
+    try {
+      await submit(new FormData(form), form);
+      if (!stayOpen && form.isConnected) closeModal();
+    } catch (err) {
+      if (error.isConnected) {
+        error.textContent = err.message;
+        error.scrollIntoView?.({ block: 'nearest' });
+      }
+    }
   });
 }
 const input = (name, label, value = '', type = 'text', attrs = '', full = false, hint = '') => `<div class="form-field ${full ? 'full' : ''}"><label for="f-${name}">${label}</label><input id="f-${name}" name="${name}" type="${type}" value="${esc(value)}" ${attrs}>${hint ? `<small>${hint}</small>` : ''}</div>`;
@@ -546,48 +554,89 @@ async function telegramRequest(path = '', method = 'GET', body) {
   return data;
 }
 
-function telegramSetupModal(status) {
-  const description = status.paired ? 'Личный чат подключён.' :
-    status.configured ? 'Откройте своего бота по ссылке и нажмите Start.' : 'Создайте личного бота в Telegram через @BotFather командой /newbot.';
-  const link = status.link ? `<a class="btn" href="${esc(status.link)}" target="_blank" rel="noopener noreferrer">Открыть бота</a>` :
-    '<a class="btn" href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer">Открыть BotFather</a>';
+function telegramStatusLine(label, state, description) {
+  const mark = state === 'ok' ? '✓' : state === 'error' ? '!' : '·';
+  return `<li data-status="${state}"><span aria-hidden="true">${mark}</span><div><strong>${label}</strong><small>${description}</small></div></li>`;
+}
+
+function telegramSettingsContent(status, notice = '') {
+  const keys = status.keys || {};
+  const botState = keys.bot || (status.configured ? 'saved' : 'absent');
+  const visionState = keys.vision || (status.vision ? 'saved' : 'absent');
+  const summaries = { ok: 'Проверено', error: 'Проверка не прошла', saved: 'Сохранён', absent: 'Не задан' };
+  const delivery = status.delivery || (status.lastDelivery ? 'ok' : 'unchecked');
+  const connection = [
+    telegramStatusLine('Токен Telegram', botState, summaries[botState]),
+    telegramStatusLine('Ключ OpenAI', visionState, visionState === 'ok' ? 'Доступ к модели подтверждён' : summaries[visionState]),
+    telegramStatusLine('Личный чат', status.paired ? 'ok' : 'waiting', status.paired ? 'Подключён' : 'Ожидает подтверждения'),
+    telegramStatusLine('Доставка сообщений', delivery, delivery === 'ok' ? 'Telegram принял сообщение' :
+      delivery === 'error' ? 'Telegram отклонил отправку. Откройте чат и разблокируйте бота, если он заблокирован.' :
+      status.paired ? 'Проверьте подключение для тестовой отправки' : 'Доступна после привязки чата'),
+  ].join('');
+  const web = status.webLink ? `<a class="btn primary" href="${esc(status.webLink)}" target="_blank" rel="noopener noreferrer">Открыть Telegram Web</a>` : '';
+  const appLink = status.link ? `<a class="btn" href="${esc(status.link)}" target="_blank" rel="noopener noreferrer">Открыть в приложении Telegram</a>` : '';
   const controls = status.configured
-    ? `<div class="reminder-device-actions">${link}${btn('Проверить подключение', 'telegram-check', 'refresh')}${status.paired ? btn('Отключить бота', 'telegram-disconnect', 'close') : btn('Обновить ссылку', 'telegram-renew', 'refresh')}</div>`
-    : link;
-  const lastRun = status.lastRun ? `<p class="muted">Последняя проверка ${esc(new Date(status.lastRun).toLocaleString('ru-RU', {timeZone:'Europe/Moscow'}))} (Москва)</p>` : '';
-  const candidates = status.candidates?.length ? `<div class="reminder-list"><p>Подтвердите только свой аккаунт Telegram.</p>${status.candidates.map(item => `<div class="reminder-row"><strong>${esc(item.label)}</strong><button type="button" class="btn" data-action="telegram-approve" data-id="${esc(item.id)}">Это мой чат</button></div>`).join('')}</div>` : '';
-  const pairHelp = status.pairCommand ? `<p>Если Start не сработал, отправьте боту /due и нажмите «Проверить подключение». Затем подтвердите свой чат. Можно также отправить одноразовую команду ниже.</p><input type="text" aria-label="Команда привязки Telegram" value="${esc(status.pairCommand)}" readonly spellcheck="false" />` : '';
-  const keyChecks = status.keys ? `<p role="status">Токен Telegram: ${status.keys.bot === 'ok' ? 'проверен' : 'проверка не прошла'}. Ключ OpenAI: ${status.keys.vision === 'ok' ? 'доступ к модели подтверждён' : status.keys.vision === 'absent' ? 'не задан' : 'проверка не прошла'}.</p>` : '';
-  const vision = status.vision ? 'Распознавание фото включено.' : 'Чтобы включить распознавание, можно добавить ключ OpenAI. Фото и названия квартир будут отправляться в OpenAI API. За обработку взимается плата по тарифу API.';
-  const form = `<div class="form-grid">${input('telegramToken', status.configured ? 'Новый токен бота (по желанию)' : 'Токен от BotFather', '', 'password', `autocomplete="new-password" ${status.configured ? '' : 'required'}`, true)}${input('visionKey', 'Ключ OpenAI для фото (по желанию)', '', 'password', 'autocomplete="new-password"', true, vision)}</div>`;
-  modal('Telegram', description, `${controls}${candidates}${pairHelp}${keyChecks}${lastRun}${form}`, async fd => {
-    await telegramRequest('', 'PUT', { token: fd.get('telegramToken'), visionKey: fd.get('visionKey') });
-    toast('Настройки сохранены. Снова откройте Telegram, чтобы перейти к боту.');
-  });
+    ? `<div class="reminder-device-actions">${web}${appLink}${btn('Проверить подключение', 'telegram-check', 'refresh')}${status.paired ? btn('Отключить бота', 'telegram-disconnect', 'close') : btn('Обновить код привязки', 'telegram-renew', 'refresh')}</div>`
+    : '<a class="btn" href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer">Создать бота в BotFather</a>';
+  const candidates = status.candidates?.length ? `<div class="reminder-list"><p>Подтвердите свой аккаунт Telegram.</p>${status.candidates.map(item => `<div class="reminder-row"><strong>${esc(item.label)}</strong><button type="button" class="btn" data-action="telegram-approve" data-id="${esc(item.id)}">Это мой чат</button></div>`).join('')}</div>` : '';
+  const pairing = status.configured && !status.paired
+    ? `<p>В Telegram Web войдите в свой аккаунт и отправьте боту <strong>/due</strong>. Вернитесь сюда, нажмите «Проверить подключение», затем «Это мой чат» рядом со своим именем.</p>${status.pairCommand ? `<label class="form-field">Одноразовая команда для привязки без подтверждения в настройках<input aria-label="Команда привязки Telegram" value="${esc(status.pairCommand)}" readonly spellcheck="false"></label>` : ''}` : '';
+  const vision = 'Ключ нужен для распознавания фото. Фото и названия квартир обрабатываются OpenAI API.';
+  return `<ul class="telegram-status" aria-label="Состояние подключения">${connection}</ul>${controls}${candidates}${pairing}
+    <p class="telegram-notice" role="status">${esc(notice)}</p>
+    <div class="form-grid">${input('telegramToken', status.configured ? 'Заменить токен Telegram' : 'Токен от BotFather', '', 'password', `autocomplete="new-password" ${status.configured ? '' : 'required'}`, true)}${input('visionKey', 'Ключ OpenAI для фото', '', 'password', 'autocomplete="new-password"', true, vision)}</div>`;
+}
+
+function telegramSetupModal(status) {
+  modal('Telegram', 'Подключение бота и доставка сообщений', `<div data-telegram-settings>${telegramSettingsContent(status)}</div>`, async (fd, form) => {
+    const content = form.querySelector('[data-telegram-settings]');
+    const submit = form.querySelector('button[type="submit"]');
+    if (submit.disabled) return;
+    submit.disabled = true;
+    try {
+      const saved = await telegramRequest('', 'PUT', { token: fd.get('telegramToken'), visionKey: fd.get('visionKey') });
+      if (content.isConnected) content.innerHTML = telegramSettingsContent(saved, '✓ Настройки сохранены.');
+    } finally { submit.disabled = false; }
+  }, { stayOpen: true, closeLabel: 'Закрыть' });
 }
 
 async function handleAction(action, el) {
   const id = el?.dataset.id, period = el?.dataset.period;
   if (action === 'telegram-settings') return telegramSetupModal(await telegramRequest());
-  if (action === 'telegram-approve') {
-    el.disabled = true;
+  if (['telegram-approve', 'telegram-check', 'telegram-renew'].includes(action)) {
+    const content = el.closest('[data-telegram-settings]');
+    const form = content.closest('form');
+    const submit = form.querySelector('button[type="submit"]');
+    if (submit.disabled) return;
+    submit.disabled = el.disabled = true;
+    const error = form.querySelector('#form-error');
+    error.textContent = '';
     try {
-      const status = await telegramRequest('', 'PUT', { approveChat: id });
-      closeModal();
-      telegramSetupModal(status);
-      toast('Чат подключён. Ответ отправлен в Telegram.');
-    } finally { el.disabled = false; }
+      let status;
+      if (action === 'telegram-approve') {
+        status = await telegramRequest('', 'PUT', { approveChat: id });
+      } else if (action === 'telegram-renew') {
+        status = await telegramRequest('', 'PUT', { renewPair: true });
+      } else {
+        const before = await telegramRequest();
+        if (before.configured && !before.paired && !before.pairWindow) {
+          await telegramRequest('', 'PUT', { renewPair: true });
+        }
+        await telegramRequest('/tick', 'POST', {});
+        status = await telegramRequest('', 'PUT', { verifyKeys: true, testDelivery: true });
+      }
+      if (content.isConnected) {
+        const notice = status.paired && (status.delivery === 'ok' || action === 'telegram-approve') ? '✓ Подключение работает.' :
+          action === 'telegram-renew' ? 'Код привязки обновлён.' :
+          status.paired ? 'Проверьте результат доставки выше.' :
+          status.candidates?.length ? 'Чат найден. Подтвердите свой аккаунт.' : 'Команда из личного чата пока не получена.';
+        content.innerHTML = telegramSettingsContent(status, notice);
+        content.querySelector(`[data-action="${action}"]`)?.focus();
+      }
+    } catch (err) {
+      if (error.isConnected) error.textContent = err.message;
+    } finally { submit.disabled = el.disabled = false; }
     return;
-  }
-  if (action === 'telegram-check' || action === 'telegram-renew') {
-    el.disabled = true;
-    try {
-      if (action === 'telegram-check') await telegramRequest('/tick', 'POST', {});
-      else await telegramRequest('', 'PUT', { renewPair: true });
-      const status = action === 'telegram-check' ? await telegramRequest('', 'PUT', { verifyKeys: true }) : await telegramRequest();
-      closeModal();
-      return telegramSetupModal(status);
-    } finally { el.disabled = false; }
   }
   if (action === 'telegram-disconnect') {
     closeModal();

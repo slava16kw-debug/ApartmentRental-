@@ -25,9 +25,12 @@ async function setup(db) {
 
 function publicStatus(config) {
   const link = config.username ? `https://t.me/${config.username}` : null;
+  const pairCode = config.pairUntil > Date.now() && !config.chat ? config.pairCode : null;
   return {
     configured: Boolean(config.token), paired: Boolean(config.chat), vision: Boolean(config.visionKey),
-    link: link && config.pairCode && config.pairUntil > Date.now() ? link + '?start=' + config.pairCode : link,
+    link: link && pairCode ? link + '?start=' + pairCode : link,
+    pairCommand: pairCode ? '/pair ' + pairCode : null,
+    lastDueReply: config.lastDueReply || null,
     lastRun: config.lastRun || null,
   };
 }
@@ -62,7 +65,9 @@ async function processMessage(config, update, telegram, portfolio) {
   const content = (message.text || message.caption || '').trim().slice(0, 1000);
   const send = text => telegram('sendMessage', { chat_id: chat, text, link_preview_options: { is_disabled: true } });
   if (!config.chat) {
-    if (config.pairUntil > Date.now() && content === '/start ' + config.pairCode) {
+    const match = content.match(/^\/(?:start|pair)(?:@([a-zA-Z0-9_]+))?\s+([a-f0-9]{32})$/);
+    if (config.pairUntil > Date.now() && match?.[2] === config.pairCode &&
+        (!match[1] || match[1].toLowerCase() === config.username.toLowerCase())) {
       await send('Telegram подключён к Rental Apart KW. Отправьте /help, чтобы увидеть команды.');
       config.chat = chat;
       delete config.pairCode;
@@ -78,7 +83,11 @@ async function processMessage(config, update, telegram, portfolio) {
   }
   const { state, revision } = await portfolio.read();
   if (['/help', '/start', '/list'].includes(content)) { await send(helpText(state)); return; }
-  if (content === '/due') { await send(reminderText(state, today()) || 'Текущих напоминаний нет.'); return; }
+  if (content === '/due') {
+    await send(reminderText(state, today()) || 'Текущих напоминаний нет.');
+    config.lastDueReply = new Date().toISOString();
+    return;
+  }
   if (content.startsWith('/yes')) {
     const draft = config.pending;
     if (!draft || content !== '/yes ' + draft.code || draft.expires < Date.now()) {
@@ -160,7 +169,7 @@ export async function handleTelegram(request, env, portfolio) {
       }
       config.lastRun = new Date().toISOString();
       await save();
-      return reply({ configured: true, paired: Boolean(config.chat), processed: updates.length });
+      return reply({ configured: true, paired: Boolean(config.chat), processed: updates.length, lastDueReply: config.lastDueReply || null });
     } finally {
       await db.prepare('UPDATE telegram_bot SET lease = 0 WHERE id = 1 AND lease = ?').bind(lease).run();
     }

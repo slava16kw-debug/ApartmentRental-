@@ -555,9 +555,10 @@ function telegramSetupModal(status) {
     ? `<div class="reminder-device-actions">${link}${btn('Проверить подключение', 'telegram-check', 'refresh')}${status.paired ? btn('Отключить бота', 'telegram-disconnect', 'close') : btn('Обновить ссылку', 'telegram-renew', 'refresh')}</div>`
     : link;
   const lastRun = status.lastRun ? `<p class="muted">Последняя проверка ${esc(new Date(status.lastRun).toLocaleString('ru-RU', {timeZone:'Europe/Moscow'}))} (Москва)</p>` : '';
+  const pairHelp = status.pairCommand ? `<p>Если после Start чат не привязался, отправьте эту одноразовую команду тому же боту. Она действует 15 минут.</p><input type="text" aria-label="Команда привязки Telegram" value="${esc(status.pairCommand)}" readonly spellcheck="false" />` : '';
   const vision = status.vision ? 'Распознавание фото включено.' : 'Чтобы включить распознавание, можно добавить ключ OpenAI. Фото и названия квартир будут отправляться в OpenAI API. За обработку взимается плата по тарифу API.';
   const form = `<div class="form-grid">${input('telegramToken', status.configured ? 'Новый токен бота (по желанию)' : 'Токен от BotFather', '', 'password', `autocomplete="new-password" ${status.configured ? '' : 'required'}`, true)}${input('visionKey', 'Ключ OpenAI для фото (по желанию)', '', 'password', 'autocomplete="new-password"', true, vision)}</div>`;
-  modal('Telegram', description, `${controls}${lastRun}${form}`, async fd => {
+  modal('Telegram', description, `${controls}${pairHelp}${lastRun}${form}`, async fd => {
     await telegramRequest('', 'PUT', { token: fd.get('telegramToken'), visionKey: fd.get('visionKey') });
     toast('Настройки сохранены. Снова откройте Telegram, чтобы перейти к боту.');
   });

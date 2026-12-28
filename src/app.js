@@ -555,10 +555,12 @@ function telegramSetupModal(status) {
     ? `<div class="reminder-device-actions">${link}${btn('Проверить подключение', 'telegram-check', 'refresh')}${status.paired ? btn('Отключить бота', 'telegram-disconnect', 'close') : btn('Обновить ссылку', 'telegram-renew', 'refresh')}</div>`
     : link;
   const lastRun = status.lastRun ? `<p class="muted">Последняя проверка ${esc(new Date(status.lastRun).toLocaleString('ru-RU', {timeZone:'Europe/Moscow'}))} (Москва)</p>` : '';
-  const pairHelp = status.pairCommand ? `<p>Если после Start чат не привязался, отправьте эту одноразовую команду тому же боту. Она действует 15 минут.</p><input type="text" aria-label="Команда привязки Telegram" value="${esc(status.pairCommand)}" readonly spellcheck="false" />` : '';
+  const candidates = status.candidates?.length ? `<div class="reminder-list"><p>Подтвердите только свой аккаунт Telegram.</p>${status.candidates.map(item => `<div class="reminder-row"><strong>${esc(item.label)}</strong><button type="button" class="btn" data-action="telegram-approve" data-id="${esc(item.id)}">Это мой чат</button></div>`).join('')}</div>` : '';
+  const pairHelp = status.pairCommand ? `<p>Если Start не сработал, отправьте боту /due и нажмите «Проверить подключение». Затем подтвердите свой чат. Можно также отправить одноразовую команду ниже.</p><input type="text" aria-label="Команда привязки Telegram" value="${esc(status.pairCommand)}" readonly spellcheck="false" />` : '';
+  const keyChecks = status.keys ? `<p role="status">Токен Telegram: ${status.keys.bot === 'ok' ? 'проверен' : 'проверка не прошла'}. Ключ OpenAI: ${status.keys.vision === 'ok' ? 'доступ к модели подтверждён' : status.keys.vision === 'absent' ? 'не задан' : 'проверка не прошла'}.</p>` : '';
   const vision = status.vision ? 'Распознавание фото включено.' : 'Чтобы включить распознавание, можно добавить ключ OpenAI. Фото и названия квартир будут отправляться в OpenAI API. За обработку взимается плата по тарифу API.';
   const form = `<div class="form-grid">${input('telegramToken', status.configured ? 'Новый токен бота (по желанию)' : 'Токен от BotFather', '', 'password', `autocomplete="new-password" ${status.configured ? '' : 'required'}`, true)}${input('visionKey', 'Ключ OpenAI для фото (по желанию)', '', 'password', 'autocomplete="new-password"', true, vision)}</div>`;
-  modal('Telegram', description, `${controls}${pairHelp}${lastRun}${form}`, async fd => {
+  modal('Telegram', description, `${controls}${candidates}${pairHelp}${keyChecks}${lastRun}${form}`, async fd => {
     await telegramRequest('', 'PUT', { token: fd.get('telegramToken'), visionKey: fd.get('visionKey') });
     toast('Настройки сохранены. Снова откройте Telegram, чтобы перейти к боту.');
   });
@@ -567,12 +569,22 @@ function telegramSetupModal(status) {
 async function handleAction(action, el) {
   const id = el?.dataset.id, period = el?.dataset.period;
   if (action === 'telegram-settings') return telegramSetupModal(await telegramRequest());
+  if (action === 'telegram-approve') {
+    el.disabled = true;
+    try {
+      const status = await telegramRequest('', 'PUT', { approveChat: id });
+      closeModal();
+      telegramSetupModal(status);
+      toast('Чат подключён. Ответ отправлен в Telegram.');
+    } finally { el.disabled = false; }
+    return;
+  }
   if (action === 'telegram-check' || action === 'telegram-renew') {
     el.disabled = true;
     try {
       if (action === 'telegram-check') await telegramRequest('/tick', 'POST', {});
       else await telegramRequest('', 'PUT', { renewPair: true });
-      const status = await telegramRequest();
+      const status = action === 'telegram-check' ? await telegramRequest('', 'PUT', { verifyKeys: true }) : await telegramRequest();
       closeModal();
       return telegramSetupModal(status);
     } finally { el.disabled = false; }

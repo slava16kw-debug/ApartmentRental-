@@ -31,15 +31,31 @@ function publicStatus(config) {
     link: link && pairCode ? link + '?start=' + pairCode : link,
     pairCommand: pairCode ? '/pair ' + pairCode : null,
     lastDueReply: config.lastDueReply || null,
+    candidates: pairCode ? (config.candidates || []).map(({ id, label }) => ({ id, label })) : [],
     lastRun: config.lastRun || null,
   };
 }
 
-async function configure(config, request) {
-  const body = await request.json();
+async function configure(config, body, portfolio) {
   if (body.disconnect === true) return {};
+  if (typeof body.approveChat === 'string') {
+    const candidate = !config.chat && config.pairUntil > Date.now()
+      ? (config.candidates || []).find(item => item.id === body.approveChat) : null;
+    if (!candidate) throw Error('Запрос на привязку истёк. Обновите ссылку и отправьте /due.');
+    const telegram = telegramClient(config.token);
+    const { state } = await portfolio.read();
+    const due = reminderText(state, today()) || 'Текущих напоминаний нет.';
+    await telegram('sendMessage', {
+      chat_id: candidate.id, text: 'Telegram подключён к Rental Apart KW.\n\n' + due,
+    });
+    const connected = { ...config, chat: candidate.id, lastDueReply: new Date().toISOString() };
+    delete connected.candidates;
+    delete connected.pairCode;
+    delete connected.pairUntil;
+    return connected;
+  }
   if (body.renewPair === true && config.token && !config.chat) {
-    return { ...config, pairCode: crypto.randomUUID().replaceAll('-', ''), pairUntil: Date.now() + 15 * 60_000 };
+    return { ...config, candidates: [], pairCode: crypto.randomUUID().replaceAll('-', ''), pairUntil: Date.now() + 15 * 60_000 };
   }
   const token = typeof body.token === 'string' ? body.token.trim() : '';
   const visionKey = typeof body.visionKey === 'string' ? body.visionKey.trim() : '';
@@ -72,6 +88,13 @@ async function processMessage(config, update, telegram, portfolio) {
       config.chat = chat;
       delete config.pairCode;
       delete config.pairUntil;
+      delete config.candidates;
+    } else if (config.pairUntil > Date.now() && /^\/(?:start|pair|due)(?:@\w+)?(?:\s|$)/i.test(content)) {
+      const name = [message.from.first_name, message.from.last_name].filter(Boolean).join(' ').slice(0, 100);
+      const username = /^\w{1,32}$/.test(message.from.username || '') ? '@' + message.from.username : '';
+      const label = [name, username].filter(Boolean).join(' · ') || 'Чат Telegram';
+      const others = (config.candidates || []).filter(item => item.id !== chat);
+      config.candidates = [...others.slice(-4), { id: chat, label }];
     }
     return;
   }
@@ -126,6 +149,27 @@ async function processMessage(config, update, telegram, portfolio) {
   config.pending = { ...draft, code, summary, updateId: update.update_id, expires: Date.now() + 30 * 60_000 };
 }
 
+async function verifyKeys(config) {
+  let bot = 'absent';
+  if (config.token) {
+    try {
+      const info = await telegramClient(config.token)('getMe');
+      bot = info.is_bot && info.username === config.username ? 'ok' : 'error';
+    } catch { bot = 'error'; }
+  }
+  let vision = 'absent';
+  if (config.visionKey) {
+    try {
+      const response = await fetch('https://api.openai.com/v1/models/gpt-4.1-mini', {
+        headers: { Authorization: `Bearer ${config.visionKey}` },
+        redirect: 'error', signal: AbortSignal.timeout(6000),
+      });
+      vision = response.ok ? 'ok' : 'error';
+    } catch { vision = 'error'; }
+  }
+  return { bot, vision };
+}
+
 export async function handleTelegram(request, env, portfolio) {
   if (!env.DB) return reply({ error: 'Хранилище Telegram недоступно.' }, 503);
   const url = new URL(request.url);
@@ -147,7 +191,9 @@ export async function handleTelegram(request, env, portfolio) {
     const save = () => db.prepare('UPDATE telegram_bot SET config = ? WHERE id = 1 AND lease = ?').bind(JSON.stringify(config), lease).run();
     try {
       if (!tick) {
-        config = await configure(config, request);
+        const body = await request.json();
+        if (body.verifyKeys === true) return reply({ ...publicStatus(config), keys: await verifyKeys(config) });
+        config = await configure(config, body, portfolio);
         await save();
         return reply(publicStatus(config));
       }
@@ -174,7 +220,7 @@ export async function handleTelegram(request, env, portfolio) {
       await db.prepare('UPDATE telegram_bot SET lease = 0 WHERE id = 1 AND lease = ?').bind(lease).run();
     }
   } catch (error) {
-    const expected = !tick && /^(Вставьте токен|Проверьте формат|Токен не принадлежит|Этот бот уже подключён|Telegram отклонил)/.test(error.message);
+    const expected = !tick && /^(Вставьте токен|Проверьте формат|Токен не принадлежит|Этот бот уже подключён|Telegram отклонил|Запрос на привязку истёк)/.test(error.message);
     return reply({ error: expected ? error.message : 'Не удалось обработать запрос Telegram. Проверьте подключение бота.' }, expected ? 400 : 503);
   }
 }

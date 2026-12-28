@@ -1,6 +1,7 @@
 import { today } from '../src/domain.js';
 import { actionFromCommand, applyTelegramDraft, describeAction, helpText, reminderText, telegramDeadlineText, telegramReminderSamples } from './telegram-actions.js';
 import { previousReportMonth, scheduledTelegramReports, telegramReport } from './telegram-reports.js';
+import { voiceCommand } from './telegram-voice.js';
 import { recognizeTelegramPhoto } from './telegram-vision.js';
 
 function telegramClient(token) {
@@ -83,7 +84,7 @@ async function processMessage(config, update, telegram, portfolio) {
   const message = update.message;
   if (message?.chat?.type !== 'private' || message.chat.id !== message.from?.id) return;
   const chat = String(message.chat.id);
-  const content = (message.text || message.caption || '').trim().slice(0, 1000);
+  let content = (message.text || message.caption || '').trim().slice(0, 1000);
   const send = text => telegram('sendMessage', { chat_id: Number(chat), text, link_preview_options: { is_disabled: true } });
   if (!config.chat) {
     const match = content.match(/^\/(?:start|pair)(?:@([a-zA-Z0-9_]+))?\s+([a-f0-9]{32})$/);
@@ -111,6 +112,10 @@ async function processMessage(config, update, telegram, portfolio) {
     return;
   }
   const { state, revision } = await portfolio.read();
+  if (message.voice) {
+    try { content = await voiceCommand(message.voice, state, telegram, config.token, config.visionKey); }
+    catch (error) { await send(error.message); return; }
+  }
   if (['/help', '/start', '/list'].includes(content)) { await send(helpText(state)); return; }
   const report = content.match(/^\/(month|year)(?:@\w+)?(?:\s+(\S+))?$/);
   if (report) {

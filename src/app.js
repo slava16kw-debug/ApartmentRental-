@@ -33,6 +33,7 @@ let workbookMonth = today().slice(5, 7);
 const workbookLink = 'https://docs.google.com/spreadsheets/d/1KFf_5oJz6Ssai2b6Ee1SxjFkhqNz4918/edit';
 const utilitySelection = new Set();
 if (new URLSearchParams(location.search).get('view') === 'utilities') currentView = 'utilities';
+if (new URLSearchParams(location.search).get('view') === 'settings') currentView = 'settings';
 let selectedImport = [];
 const titles = { utilities: ['ЖКХ', 'Квитанции, средние суммы и отметки оплаты по квартирам.'], overview: ['Учёт по квартирам', 'Годовой лист: три квартиры, показания, аренда и расходы.'], analytics: ['Обзор портфеля', 'Доходы, расходы и потребление на графиках.'], properties: ['Мои квартиры', 'Договоры, условия аренды и история изменений.'], payments: ['Аренда и платежи', 'Начисления отдельно. Полученные деньги — под контролем.'], meters: ['Счётчики', 'Показания, потребление и сроки поверки.'], expenses: ['Расходы', 'Каждая трата на своём месте.'], reports: ['Финансовый отчёт', 'Прозрачный результат по фактически полученным и оплаченным суммам.'], settings: ['Настройки', 'Учёт, импорт истории и резервные копии.'] };
 const property = id => state.properties.find(p => p.id === id);
@@ -220,7 +221,8 @@ function forecast() {
 }
 function settingsView() {
   const excelPanel = demo ? '' : `<section class="panel settings-block"><h2>Копия на Google Диске</h2><p>Записи сначала сохраняются в приложении. Ежедневный перенос выделяет жёлтым ячейки Excel, в которых обновил показания или полученную аренду.</p><a class="btn" href="${workbookLink}" target="_blank" rel="noopener noreferrer">${icon('file')}Открыть исходный Excel</a></section>`;
-  return `<div class="settings-grid">${excelPanel}<section class="panel settings-block appearance-settings"><h2>Оформление</h2><p>Выберите удобную тему: белую, светлую или тёмную. Выбор сохраняется в этом браузере.</p>${themeSelector()}</section><section class="panel settings-block"><h2>Параметры учёта</h2><p>Начало учёта начислений: <strong>${shortDate(state.settings.accountingStart)}</strong><br>Цель арендных поступлений: <strong>${money(state.settings.annualGoal)} в год</strong><br>Предупреждение о поверке: за ${state.settings.reminderDays} дней.</p>${btn('Изменить параметры', 'preferences', 'settings')}<p>Историю прошлых лет можно импортировать. Изменение начала учёта влияет на ожидаемые начисления; полученные платежи сохраняются.</p></section><section class="panel settings-block"><h2>Тарифы на ресурсы</h2><p>Задайте цену за м³ воды, м³ газа и кВт·ч электричества для оценки стоимости потребления. Тарифы сохраняются с датой начала действия.</p>${btn('Добавить тариф', 'tariff', 'plus')}${state.tariffs.length ? `<p>${state.tariffs.slice(-4).map(t => `${esc(property(t.propertyId)?.title)} · ${RESOURCES[t.type].label}: ${number(t.rate)} ₽ с ${shortDate(t.start)}`).join('<br>')}</p>` : '<p>Тарифы пока не заданы.</p>'}</section><section class="panel settings-block"><h2>Перенести историю из Excel</h2><p>Загрузите исходный XLSX или CSV. Сначала покажем найденные записи: показатели, расходы и поступления. Выберите, какие записи подтвердить.</p>${btn('Импортировать файл', 'import', 'upload')}<p>Денежные записи требуют отдельного подтверждения. Итоги и накопительные суммы не дублируются как платежи.</p></section><section class="panel settings-block"><h2>Экспорт и резервные копии</h2><p>Excel удобен для просмотра и анализа. Полная JSON-копия содержит все настройки, историю договоров и операций для восстановления.</p>${btn('Отчёт Excel', 'export', 'download')}${btn('Скачать копию', 'backup', 'download')}${btn('Восстановить', 'restore', 'upload')}<p>Восстановление заменит текущие данные только после подтверждения. Перед ним автоматически скачивается копия текущего состояния.</p></section></div><div class="info-banner" style="margin-top:22px">${icon('shield')}Ваши записи хранятся в приватной серверной базе. Код приложения в GitHub не содержит адресов, контактов арендаторов и финансовой истории.</div>`;
+  const telegramPanel = demo || authProvider === 'vercel' ? '' : `<section class="panel settings-block"><h2>Telegram</h2><p>Напоминания, аренда и показания через личного бота.</p>${btn('Настроить Telegram', 'telegram-settings', 'bell')}</section>`;
+  return `<div class="settings-grid">${telegramPanel}${excelPanel}<section class="panel settings-block appearance-settings"><h2>Оформление</h2><p>Выберите удобную тему: белую, светлую или тёмную. Выбор сохраняется в этом браузере.</p>${themeSelector()}</section><section class="panel settings-block"><h2>Параметры учёта</h2><p>Начало учёта начислений: <strong>${shortDate(state.settings.accountingStart)}</strong><br>Цель арендных поступлений: <strong>${money(state.settings.annualGoal)} в год</strong><br>Предупреждение о поверке: за ${state.settings.reminderDays} дней.</p>${btn('Изменить параметры', 'preferences', 'settings')}<p>Историю прошлых лет можно импортировать. Изменение начала учёта влияет на ожидаемые начисления; полученные платежи сохраняются.</p></section><section class="panel settings-block"><h2>Тарифы на ресурсы</h2><p>Задайте цену за м³ воды, м³ газа и кВт·ч электричества для оценки стоимости потребления. Тарифы сохраняются с датой начала действия.</p>${btn('Добавить тариф', 'tariff', 'plus')}${state.tariffs.length ? `<p>${state.tariffs.slice(-4).map(t => `${esc(property(t.propertyId)?.title)} · ${RESOURCES[t.type].label}: ${number(t.rate)} ₽ с ${shortDate(t.start)}`).join('<br>')}</p>` : '<p>Тарифы пока не заданы.</p>'}</section><section class="panel settings-block"><h2>Перенести историю из Excel</h2><p>Загрузите исходный XLSX или CSV. Сначала покажем найденные записи: показатели, расходы и поступления. Выберите, какие записи подтвердить.</p>${btn('Импортировать файл', 'import', 'upload')}<p>Денежные записи требуют отдельного подтверждения. Итоги и накопительные суммы не дублируются как платежи.</p></section><section class="panel settings-block"><h2>Экспорт и резервные копии</h2><p>Excel удобен для просмотра и анализа. Полная JSON-копия содержит все настройки, историю договоров и операций для восстановления.</p>${btn('Отчёт Excel', 'export', 'download')}${btn('Скачать копию', 'backup', 'download')}${btn('Восстановить', 'restore', 'upload')}<p>Восстановление заменит текущие данные только после подтверждения. Перед ним автоматически скачивается копия текущего состояния.</p></section></div><div class="info-banner" style="margin-top:22px">${icon('shield')}Ваши записи хранятся в приватной серверной базе. Код приложения в GitHub не содержит адресов, контактов арендаторов и финансовой истории.</div>`;
 }
 function empty(title, description, ic, button, action) { return `<div class="empty">${icon(ic)}<h3>${title}</h3><p>${description}</p>${button ? btn(button, action, 'plus') : ''}</div>`; }
 
@@ -534,8 +536,53 @@ function remindersPanel() {
   modal('Напоминания', 'Счётчики — 1-го числа. Аренда — в день оплаты по договору.', `<div class="reminder-list">${rows || '<p>Нет текущих напоминаний.</p>'}</div>${deviceActions}`, null);
 }
 
+async function telegramRequest(path = '', method = 'GET', body) {
+  const response = await fetch('/api/telegram' + path, {
+    method, cache: 'no-store',
+    ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
+  });
+  const data = await response.json();
+  if (!response.ok) throw Error(data.error || 'Не удалось подключиться к Telegram.');
+  return data;
+}
+
+function telegramSetupModal(status) {
+  const description = status.paired ? 'Личный чат подключён.' :
+    status.configured ? 'Откройте своего бота по ссылке и нажмите Start.' : 'Создайте личного бота в Telegram через @BotFather командой /newbot.';
+  const link = status.link ? `<a class="btn" href="${esc(status.link)}" target="_blank" rel="noopener noreferrer">Открыть бота</a>` :
+    '<a class="btn" href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer">Открыть BotFather</a>';
+  const controls = status.configured
+    ? `<div class="reminder-device-actions">${link}${btn('Проверить подключение', 'telegram-check', 'refresh')}${status.paired ? btn('Отключить бота', 'telegram-disconnect', 'close') : btn('Обновить ссылку', 'telegram-renew', 'refresh')}</div>`
+    : link;
+  const lastRun = status.lastRun ? `<p class="muted">Последняя проверка ${esc(new Date(status.lastRun).toLocaleString('ru-RU', {timeZone:'Europe/Moscow'}))} (Москва)</p>` : '';
+  const vision = status.vision ? 'Распознавание фото включено.' : 'Чтобы включить распознавание, можно добавить ключ OpenAI. Фото и названия квартир будут отправляться в OpenAI API. За обработку взимается плата по тарифу API.';
+  const form = `<div class="form-grid">${input('telegramToken', status.configured ? 'Новый токен бота (по желанию)' : 'Токен от BotFather', '', 'password', `autocomplete="new-password" ${status.configured ? '' : 'required'}`, true)}${input('visionKey', 'Ключ OpenAI для фото (по желанию)', '', 'password', 'autocomplete="new-password"', true, vision)}</div>`;
+  modal('Telegram', description, `${controls}${lastRun}${form}`, async fd => {
+    await telegramRequest('', 'PUT', { token: fd.get('telegramToken'), visionKey: fd.get('visionKey') });
+    toast('Настройки сохранены. Снова откройте Telegram, чтобы перейти к боту.');
+  });
+}
+
 async function handleAction(action, el) {
   const id = el?.dataset.id, period = el?.dataset.period;
+  if (action === 'telegram-settings') return telegramSetupModal(await telegramRequest());
+  if (action === 'telegram-check' || action === 'telegram-renew') {
+    el.disabled = true;
+    try {
+      if (action === 'telegram-check') await telegramRequest('/tick', 'POST', {});
+      else await telegramRequest('', 'PUT', { renewPair: true });
+      const status = await telegramRequest();
+      closeModal();
+      return telegramSetupModal(status);
+    } finally { el.disabled = false; }
+  }
+  if (action === 'telegram-disconnect') {
+    closeModal();
+    return modal('Отключить Telegram?', 'Бот перестанет получать команды и отправлять напоминания.', '', async () => {
+      await telegramRequest('', 'PUT', { disconnect: true });
+      toast('Telegram отключён');
+    }, { submitLabel: 'Отключить' });
+  }
   if (action === 'reminders') return remindersPanel();
   if (action === 'reminders-enable' || action === 'reminders-disable') {
     el.disabled = true;

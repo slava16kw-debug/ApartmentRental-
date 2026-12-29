@@ -1,0 +1,4 @@
+{
+  "framework": null,
+  "functions": { "api/telegram.mjs": { "maxDuration": 20 } }
+}

@@ -16,12 +16,12 @@ const publicAssets = new Map(Object.entries(JSON.parse(publicFiles)).map(([path,
 const SECURITY = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'Cache-Control': 'no-store' };
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { ...SECURITY, 'Content-Type': 'application/json; charset=utf-8' } });
 const worker = {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     // This shared family workspace is intentionally deployed behind owner-private
     // Sites authentication. It must not be deployed to a public Worker endpoint.
     if (env.PRIVATE_SITE !== 'true') return json({ error: 'Не настроен приватный доступ приложения.' }, 503);
-    if (['/api/telegram', '/api/telegram/tick'].includes(url.pathname)) {
+    if (['/api/telegram', '/api/telegram/tick', '/api/telegram/webhook'].includes(url.pathname)) {
       const portfolioUrl = new URL('/api/portfolio', url);
       return handleTelegram(request, env, {
         async read() {
@@ -35,7 +35,7 @@ const worker = {
             body: JSON.stringify({ revision, state }),
           }), env);
         },
-      });
+      }, ctx);
     }
     if (['/api/reminder-devices', '/api/reminder-devices/dispatch'].includes(url.pathname)) {
       return handleReminderPush(request, env, async () => {

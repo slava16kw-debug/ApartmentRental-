@@ -37,6 +37,7 @@ function publicStatus(config) {
     pairWindow: Boolean(pairCode),
     lastDelivery: config.lastDelivery || null,
     lastVoice: config.lastVoice || null,
+    webhook: Boolean(config.webhookUrl),
     lastReportReply: config.lastReportReply || null,
     pairCommand: pairCode ? '/pair ' + pairCode : null,
     lastDueReply: config.lastDueReply || null,
@@ -46,7 +47,10 @@ function publicStatus(config) {
 }
 
 async function configure(config, body, portfolio) {
-  if (body.disconnect === true) return {};
+  if (body.disconnect === true) {
+    if (config.webhookUrl) await telegramClient(config.token)('deleteWebhook');
+    return {};
+  }
   if (typeof body.approveChat === 'string') {
     const candidate = !config.chat && config.pairUntil > Date.now()
       ? (config.candidates || []).find(item => item.id === body.approveChat) : null;
@@ -79,6 +83,7 @@ async function configure(config, body, portfolio) {
   const webhook = await telegram('getWebhookInfo');
   if (webhook.url) throw Error('Этот бот уже подключён к другому сервису. Создайте отдельного бота для Rental Apart KW.');
   const previous = await telegram('getUpdates', { offset: -1, limit: 1, timeout: 0, allowed_updates: ['message'] });
+  if (config.webhookUrl) await telegramClient(config.token)('deleteWebhook');
   return { token, username: bot.username, botId: bot.id, visionKey,
     offset: previous.length ? previous[0].update_id + 1 : undefined,
     pairCode: crypto.randomUUID().replaceAll('-', ''), pairUntil: Date.now() + 15 * 60_000 };
@@ -279,9 +284,47 @@ async function verifyKeys(config) {
   return { bot, vision };
 }
 
-export async function handleTelegram(request, env, portfolio) {
+async function setupWebhookQueue(db) {
+  await db.prepare('CREATE TABLE IF NOT EXISTS telegram_updates (update_id INTEGER PRIMARY KEY, payload TEXT NOT NULL)').run();
+}
+
+async function receiveWebhook(request, env, portfolio, ctx) {
+  const secret = env.TELEGRAM_RELAY_SECRET;
+  if (request.method !== 'POST') return reply({ error: 'Метод не поддерживается.' }, 405);
+  if (!secret || request.headers.get('X-Telegram-Bot-Api-Secret-Token') !== secret) return reply({ error: 'Доступ запрещён.' }, 403);
+  const body = await request.text();
+  if (body.length > 96_000) return reply({ error: 'Слишком большой запрос.' }, 413);
+  let update;
+  try { update = JSON.parse(body); } catch { return reply({ error: 'Некорректный запрос.' }, 400); }
+  if (!Number.isSafeInteger(update?.update_id)) return reply({ error: 'Некорректный запрос.' }, 400);
+  if (update.message?.chat?.type !== 'private') return reply({ accepted: true });
+  await setup(env.DB);
+  const row = await env.DB.prepare('SELECT config FROM telegram_bot WHERE id = 1').first();
+  const config = JSON.parse(row.config);
+  if (!config.webhookUrl) return reply({ error: 'Вебхук Telegram не включён.' }, 503);
+  if (String(update.message.chat.id) !== config.chat || update.message.chat.id !== update.message.from?.id) return reply({ accepted: true });
+  await setupWebhookQueue(env.DB);
+  await env.DB.prepare('INSERT OR IGNORE INTO telegram_updates (update_id, payload) VALUES (?, ?)').bind(update.update_id, body).run();
+  const origin = new URL(request.url).origin;
+  const drain = async () => {
+    for (const delay of [0, 500, 1000, 2000, 4000]) {
+      if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+      const result = await handleTelegram(new Request(origin + '/api/telegram/tick', { method: 'POST', headers: { Origin: origin } }), env, portfolio);
+      if (result.status !== 409) return;
+    }
+  };
+  if (ctx?.waitUntil) ctx.waitUntil(drain());
+  else await drain();
+  return reply({ accepted: true });
+}
+
+export async function handleTelegram(request, env, portfolio, ctx) {
   if (!env.DB) return reply({ error: 'Хранилище Telegram недоступно.' }, 503);
   const url = new URL(request.url);
+  if (url.pathname === '/api/telegram/webhook') {
+    try { return await receiveWebhook(request, env, portfolio, ctx); }
+    catch { return reply({ error: 'Очередь Telegram недоступна.' }, 503); }
+  }
   if (request.method !== 'GET' && request.headers.get('Origin') !== url.origin) return reply({ error: 'Недопустимый источник запроса.' }, 403);
   const tick = url.pathname === '/api/telegram/tick';
   if (tick ? request.method !== 'POST' : !['GET', 'PUT'].includes(request.method)) return reply({ error: 'Метод не поддерживается.' }, 405);
@@ -301,6 +344,30 @@ export async function handleTelegram(request, env, portfolio) {
     try {
       if (!tick) {
         const body = await request.json();
+        if (body.enableWebhook === true) {
+          if (!config.token || !config.chat) return reply({ error: 'Сначала привяжите личный чат Telegram.' }, 409);
+          const webhookUrl = env.TELEGRAM_WEBHOOK_URL;
+          const secret = env.TELEGRAM_RELAY_SECRET;
+          if (!webhookUrl || !secret) return reply({ error: 'Приём Telegram ещё не настроен.' }, 503);
+          const telegram = telegramClient(config.token);
+          const previous = await telegram('getWebhookInfo');
+          if (previous.url && previous.url !== webhookUrl) return reply({ error: 'Бот уже использует другой входящий адрес.' }, 409);
+          await setupWebhookQueue(db);
+          const priorUrl = config.webhookUrl;
+          config.webhookUrl = webhookUrl;
+          await save();
+          try {
+            await telegram('setWebhook', { url: webhookUrl, secret_token: secret, max_connections: 1, allowed_updates: ['message'] });
+            const verified = await telegram('getWebhookInfo');
+            if (verified.url !== webhookUrl) throw Error('Telegram не подтвердил входящий адрес.');
+            return reply({ webhook: true, pending: verified.pending_update_count });
+          } catch {
+            if (priorUrl) config.webhookUrl = priorUrl;
+            else delete config.webhookUrl;
+            await save();
+            return reply({ error: 'Telegram не подтвердил входящий адрес.' }, 502);
+          }
+        }
         if (typeof body.reportRequestId === 'string' && /^[a-f0-9-]{36}$/.test(body.reportRequestId)) {
           if (!config.chat || !config.token) return reply({ error: 'Сначала привяжите личный чат Telegram.' }, 409);
           const day = today();
@@ -394,17 +461,31 @@ export async function handleTelegram(request, env, portfolio) {
           }
           return reply({ ...publicStatus(config), keys, delivery });
         }
+        const previousConfig = config;
         config = await configure(config, body, portfolio);
+        if (previousConfig.webhookUrl && !config.webhookUrl) {
+          await db.prepare('DELETE FROM telegram_updates').run();
+        }
         await save();
         return reply(publicStatus(config));
       }
       if (!config.token) return reply({ configured: false });
       const telegram = telegramClient(config.token);
-      const updates = await telegram('getUpdates', { offset: config.offset, timeout: 0, limit: 3, allowed_updates: ['message'] });
+      let updates;
+      if (config.webhookUrl) {
+        await setupWebhookQueue(db);
+        const queue = await db.prepare('SELECT update_id, payload FROM telegram_updates ORDER BY update_id LIMIT 8').all();
+        updates = queue.results.map(item => JSON.parse(item.payload));
+      } else {
+        updates = await telegram('getUpdates', { offset: config.offset, timeout: 0, limit: 3, allowed_updates: ['message'] });
+      }
       for (const update of updates) {
-        await processMessage(config, update, telegram, portfolio);
-        config.offset = update.update_id + 1;
-        await save();
+        if (update.update_id >= (config.offset || 0)) {
+          await processMessage(config, update, telegram, portfolio);
+          config.offset = update.update_id + 1;
+          await save();
+        }
+        if (config.webhookUrl) await db.prepare('DELETE FROM telegram_updates WHERE update_id = ?').bind(update.update_id).run();
       }
       const day = today();
       const moscowHour = new Intl.DateTimeFormat('en-GB', {timeZone:'Europe/Moscow', hour:'2-digit', hourCycle:'h23'}).format(new Date());

@@ -568,7 +568,7 @@ function telegramSettingsContent(status, notice = '') {
   const connection = [
     telegramStatusLine('Токен Telegram', botState, summaries[botState]),
     telegramStatusLine('Ключ OpenAI', visionState, visionState === 'ok' ? 'Доступ к модели подтверждён' : summaries[visionState]),
-    telegramStatusLine('Личный чат', status.paired ? 'ok' : 'waiting', status.paired ? 'Подключён' : 'Ожидает подтверждения'),
+    telegramStatusLine('Личный чат', status.paired ? 'ok' : 'waiting', status.paired ? (status.webhook ? 'Подключён · сообщения обрабатываются сразу' : 'Подключён') : 'Ожидает подтверждения'),
     telegramStatusLine('Доставка сообщений', delivery, delivery === 'ok' ? 'Telegram принял сообщение' :
       delivery === 'error' ? 'Telegram отклонил отправку. Откройте чат и разблокируйте бота, если он заблокирован.' :
       status.paired ? 'Проверьте подключение для тестовой отправки' : 'Доступна после привязки чата'),

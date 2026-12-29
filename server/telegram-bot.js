@@ -1,4 +1,4 @@
-import { today } from '../src/domain.js';
+import { isDate, today } from '../src/domain.js';
 import { actionFromCommand, applyTelegramDraft, describeAction, helpText, reminderText, telegramReminderSamples } from './telegram-actions.js';
 import { previousReportMonth, scheduledTelegramReports, telegramReport } from './telegram-reports.js';
 import { telegramNotices, telegramNoticeExamples, telegramVerificationExamples } from './telegram-notices.js';
@@ -301,16 +301,23 @@ export async function handleTelegram(request, env, portfolio) {
           if (config.reportRequest?.id !== body.reportRequestId) {
             const periods = typeof body.reportPeriod === 'string'
               ? [body.reportPeriod] : [previousReportMonth(day), day.slice(0, 4)];
-            config.reportRequest = { id: body.reportRequestId, day, periods, sent: [] };
+            const annualAsOf = body.annualAsOf;
+            if (annualAsOf !== undefined && (!isDate(annualAsOf) || annualAsOf > day || annualAsOf.slice(0, 4) !== day.slice(0, 4))) {
+              return reply({ error: 'Укажите прошедшую дату текущего года для примера.' }, 400);
+            }
+            config.reportRequest = { id: body.reportRequestId, day, periods, annualAsOf, sent: [] };
           }
           const { state } = await portfolio.read();
           const telegram = telegramClient(config.token);
           const requestDay = config.reportRequest.day;
+          const reports = [];
           for (const period of config.reportRequest.periods || [previousReportMonth(requestDay), requestDay.slice(0, 4)]) {
-            if (config.reportRequest.sent.includes(period)) continue;
+            const asOf = period.length === 4 ? config.reportRequest.annualAsOf || requestDay : requestDay;
             let text;
-            try { text = telegramReport(state, period, requestDay); }
+            try { text = telegramReport(state, period, asOf); }
             catch (error) { return reply({ error: error.message }, 400); }
+            reports.push({ period, text });
+            if (config.reportRequest.sent.includes(period)) continue;
             try {
               await telegram('sendMessage', { chat_id: Number(config.chat), text });
             } catch {
@@ -320,7 +327,7 @@ export async function handleTelegram(request, env, portfolio) {
             config.lastDelivery = new Date().toISOString();
             await save();
           }
-          return reply({ sent: config.reportRequest.sent, asOf: requestDay });
+          return reply({ sent: config.reportRequest.sent, asOf: requestDay, ...(body.includeText === true ? { reports } : {}) });
         }
         const previewType = typeof body.verificationPreviewId === 'string' ? 'verification' :
           typeof body.rentPreviewId === 'string' ? 'rent' : 'photos';

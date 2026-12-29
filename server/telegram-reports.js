@@ -5,9 +5,9 @@ export function previousReportMonth(day) {
 }
 
 export function scheduledTelegramReports(day) {
-  if (!day.endsWith('-01')) return [];
-  const month = previousReportMonth(day);
-  return day.endsWith('-01-01') ? [month, month.slice(0, 4)] : [month];
+  if (day.endsWith('-12-25')) return [day.slice(0, 4)];
+  if (day.endsWith('-01')) return [previousReportMonth(day)];
+  return [];
 }
 
 export function telegramReport(state, period, day = today()) {

@@ -1,6 +1,6 @@
 import { isDate, today } from '../src/domain.js';
 import { actionFromCommand, applyTelegramDraft, describeAction, helpText, reminderText, telegramReminderSamples } from './telegram-actions.js';
-import { previousReportMonth, scheduledTelegramReports, telegramReport } from './telegram-reports.js';
+import { previousReportMonth, scheduledTelegramReports, telegramReport, textReportCommand } from './telegram-reports.js';
 import { telegramNotices, telegramNoticeExamples, telegramVerificationExamples } from './telegram-notices.js';
 import { applyMeterAlbum, recognizeMeterAlbum } from './telegram-meter-album.js';
 import { voiceCommand } from './telegram-voice.js';
@@ -37,6 +37,7 @@ function publicStatus(config) {
     pairWindow: Boolean(pairCode),
     lastDelivery: config.lastDelivery || null,
     lastVoice: config.lastVoice || null,
+    lastReportReply: config.lastReportReply || null,
     pairCommand: pairCode ? '/pair ' + pairCode : null,
     lastDueReply: config.lastDueReply || null,
     candidates: pairCode ? (config.candidates || []).map(({ id, label }) => ({ id, label })) : [],
@@ -192,6 +193,10 @@ async function processMessage(config, update, telegram, portfolio) {
     }
   }
   if (['/help', '/start', '/list'].includes(content)) { await send(helpText(state)); return; }
+  if (message.text && !message.voice) {
+    try { content = textReportCommand(content) || content; }
+    catch (error) { await send(error.message); return; }
+  }
   const report = content.match(/^\/(month|year)(?:@\w+)?(?:\s+(\S+))?$/);
   if (report) {
     const day = today();
@@ -203,9 +208,10 @@ async function processMessage(config, update, telegram, portfolio) {
     } catch (error) { await send(error.message); return; }
     const reply = await send(text);
     config.lastDelivery = new Date().toISOString();
-    if (message.voice) config.lastVoice = {
-      status: 'report_sent', period, at: config.lastDelivery, messageId: reply.message_id,
+    config.lastReportReply = {
+      period, at: config.lastDelivery, messageId: reply.message_id, source: message.voice ? 'voice' : 'text',
     };
+    if (message.voice) config.lastVoice = { status: 'report_sent', ...config.lastReportReply };
     return;
   }
   if (content === '/due') {
@@ -431,7 +437,7 @@ export async function handleTelegram(request, env, portfolio) {
       }
       config.lastRun = new Date().toISOString();
       await save();
-      return reply({ configured: true, paired: Boolean(config.chat), processed: updates.length, lastDueReply: config.lastDueReply || null, lastVoice: config.lastVoice || null });
+      return reply({ configured: true, paired: Boolean(config.chat), processed: updates.length, lastDueReply: config.lastDueReply || null, lastVoice: config.lastVoice || null, lastReportReply: config.lastReportReply || null });
     } finally {
       await db.prepare('UPDATE telegram_bot SET lease = 0 WHERE id = 1 AND lease = ?').bind(lease).run();
     }

@@ -1,28 +1,7 @@
 import { monthOf, today } from '../src/domain.js';
+import { resolveNamedReportMonth } from './telegram-reports.js';
 
 const guidance = 'Голосом можно запросить отчёт за месяц или год, спросить о сроках, продиктовать платёж или показание. Для записи назовите квартиру и значение.';
-
-const monthNames = [
-  /(?<!\p{L})январ(?:ь|я|е|ю)(?!\p{L})/iu, /(?<!\p{L})феврал(?:ь|я|е|ю)(?!\p{L})/iu,
-  /(?<!\p{L})март(?:а|е|у)?(?!\p{L})/iu, /(?<!\p{L})апрел(?:ь|я|е|ю)(?!\p{L})/iu,
-  /(?<!\p{L})ма(?:й|я|е)(?!\p{L})/iu, /(?<!\p{L})июн(?:ь|я|е|ю)(?!\p{L})/iu,
-  /(?<!\p{L})июл(?:ь|я|е|ю)(?!\p{L})/iu, /(?<!\p{L})август(?:а|е|у)?(?!\p{L})/iu,
-  /(?<!\p{L})сентябр(?:ь|я|е|ю)(?!\p{L})/iu, /(?<!\p{L})октябр(?:ь|я|е|ю)(?!\p{L})/iu,
-  /(?<!\p{L})ноябр(?:ь|я|е|ю)(?!\p{L})/iu, /(?<!\p{L})декабр(?:ь|я|е|ю)(?!\p{L})/iu,
-];
-
-export function resolveVoiceReportMonth(text, command, day) {
-  if (!/^\/month(?: |$)/.test(command)) return command;
-  const matches = monthNames.flatMap((pattern, i) => pattern.test(text) ? [i + 1] : []);
-  if (matches.length !== 1) return command;
-  const [year, currentMonth] = day.split('-').map(Number);
-  const month = matches[0];
-  const writtenYear = text.match(/\b(20\d\d)\b/)?.[1];
-  const previousYear = /прошлого года|предыдущего года/i.test(text);
-  const thisYear = /этого года|текущего года/i.test(text);
-  const reportYear = writtenYear || (previousYear ? year - 1 : thisYear || month <= currentMonth ? year : year - 1);
-  return `/month ${reportYear}-${String(month).padStart(2, '0')}`;
-}
 
 export async function voiceCommand(voice, state, telegram, token, key) {
   if (!key) throw Error('Для обработки голосовых нужен ключ OpenAI в настройках Telegram.');
@@ -81,7 +60,7 @@ export async function voiceCommand(voice, state, telegram, token, key) {
     if (!result.ok) throw Error('Command recognition unavailable');
     const data = await result.json();
     const command = JSON.parse(data.choices[0].message.content).command;
-    if (typeof command === 'string' && /^\/(due|month|year|pay|meter)(?:[ \t][^\r\n]{1,160})?$/.test(command)) return resolveVoiceReportMonth(text, command.trim(), day);
+    if (typeof command === 'string' && /^\/(due|month|year|pay|meter)(?:[ \t][^\r\n]{1,160})?$/.test(command)) return resolveNamedReportMonth(text, command.trim(), day);
   } catch { /* A failed voice request must never change the portfolio. */ }
   throw Object.assign(Error('Не удалось обработать голосовое сообщение. ' + guidance), { reason: stage });
 }

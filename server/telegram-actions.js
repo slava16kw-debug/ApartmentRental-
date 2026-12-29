@@ -8,20 +8,6 @@ export function reminderText(state, date, dueOnly = false) {
     : `${item.title}: получить ${money(item.amount)} за ${item.period} (срок ${item.date})`).join('\n');
 }
 
-export function telegramDeadlineText(state, day = today()) {
-  const tomorrow = new Date(Date.parse(day + 'T00:00:00Z') + 86_400_000).toISOString().slice(0, 10);
-  // Look up the next calendar date even at the end of the month or year.
-  const upcoming = reminderText({
-    ...state,
-    payments: state.payments.filter(payment => payment.date <= day),
-  }, tomorrow, true);
-  const due = reminderText(state, day, true);
-  return [
-    upcoming ? `Завтра · ${tomorrow}\n${upcoming}` : '',
-    due ? `Сегодня · ${day}\n${due}` : '',
-  ].filter(Boolean).join('\n\n');
-}
-
 export const telegramReminderSamples = [
   'ТЕСТ · Счётчики\nЗавтра 1-е число. Внесите показания воды, газа и электричества.',
   'ТЕСТ · Аренда\nЗавтра расчётный день по договору. После получения аренды отметьте платёж.',

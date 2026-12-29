@@ -583,7 +583,7 @@ function telegramSettingsContent(status, notice = '') {
     ? `<p>В Telegram Web войдите в свой аккаунт и отправьте боту <strong>/due</strong>. Вернитесь сюда, нажмите «Проверить подключение», затем «Это мой чат» рядом со своим именем.</p>${status.pairCommand ? `<label class="form-field">Одноразовая команда для привязки без подтверждения в настройках<input aria-label="Команда привязки Telegram" value="${esc(status.pairCommand)}" readonly spellcheck="false"></label>` : ''}` : '';
   const vision = 'Ключ нужен для фото и голосовых. Фото, аудио и данные для определения квартиры обрабатываются OpenAI API.';
   return `<ul class="telegram-status" aria-label="Состояние подключения">${connection}</ul>${controls}${candidates}${pairing}
-    ${status.paired ? '<p>Бот напоминает о сроках и присылает отчёты: за месяц — 1-го числа, за год — 1 января. Команды /month и /year доступны в чате.</p>' : ''}
+    ${status.paired ? '<p>Бот просит фотографии счётчиков 1-го числа. Запрос за январь приходит 31 декабря. Об аренде бот напоминает за день до оплаты. Команды /month и /year доступны в чате.</p>' : ''}
     <p class="telegram-notice" role="status">${esc(notice)}</p>
     <div class="form-grid">${input('telegramToken', status.configured ? 'Заменить токен Telegram' : 'Токен от BotFather', '', 'password', `autocomplete="new-password" ${status.configured ? '' : 'required'}`, true)}${input('visionKey', 'Ключ OpenAI для фото и голоса', '', 'password', 'autocomplete="new-password"', true, vision)}</div>`;
 }

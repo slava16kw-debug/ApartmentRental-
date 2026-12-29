@@ -1,6 +1,7 @@
 import { today } from '../src/domain.js';
-import { actionFromCommand, applyTelegramDraft, describeAction, helpText, reminderText, telegramDeadlineText, telegramReminderSamples } from './telegram-actions.js';
+import { actionFromCommand, applyTelegramDraft, describeAction, helpText, reminderText, telegramReminderSamples } from './telegram-actions.js';
 import { previousReportMonth, scheduledTelegramReports, telegramReport } from './telegram-reports.js';
+import { telegramNotices, telegramNoticeExamples } from './telegram-notices.js';
 import { voiceCommand } from './telegram-voice.js';
 import { recognizeTelegramPhoto } from './telegram-vision.js';
 
@@ -257,6 +258,22 @@ export async function handleTelegram(request, env, portfolio) {
           }
           return reply({ sent: config.reportRequest.sent, asOf: requestDay });
         }
+        if (typeof body.meterPreviewId === 'string' && /^[a-f0-9-]{36}$/.test(body.meterPreviewId)) {
+          if (!config.chat || !config.token) return reply({ error: 'Сначала привяжите личный чат Telegram.' }, 409);
+          const { state } = await portfolio.read();
+          const examples = telegramNoticeExamples(state);
+          if (config.meterPreview?.id !== body.meterPreviewId) {
+            config.meterPreview = { id: body.meterPreviewId, sent: 0 };
+          }
+          const telegram = telegramClient(config.token);
+          for (const text of examples.photos.slice(config.meterPreview.sent)) {
+            await telegram('sendMessage', { chat_id: Number(config.chat), text: 'Предпросмотр уведомления\n\n' + text });
+            config.meterPreview.sent++;
+            config.lastDelivery = new Date().toISOString();
+            await save();
+          }
+          return reply({ sent: config.meterPreview.sent, ...examples });
+        }
         if (typeof body.testReminderId === 'string' && /^[a-f0-9-]{36}$/.test(body.testReminderId)) {
           if (!config.chat || !config.token) return reply({ error: 'Сначала привяжите личный чат Telegram.' }, 409);
           if (config.reminderTest?.id !== body.testReminderId) {
@@ -313,10 +330,14 @@ export async function handleTelegram(request, env, portfolio) {
       const moscowHour = new Intl.DateTimeFormat('en-GB', {timeZone:'Europe/Moscow', hour:'2-digit', hourCycle:'h23'}).format(new Date());
       if (config.chat && Number(moscowHour) >= 9 && config.reminderDay !== day) {
         const { state } = await portfolio.read();
-        const text = telegramDeadlineText(state, day);
-        if (text) {
-          await telegram('sendMessage', { chat_id: Number(config.chat), text: `Rental Apart KW\n${text}` });
+        const notices = telegramNotices(state, day, { includeModels: Boolean(config.visionKey) });
+        if (config.noticeDelivery?.day !== day) config.noticeDelivery = { day, ids: [] };
+        for (const notice of notices) {
+          if (config.noticeDelivery.ids.includes(notice.id)) continue;
+          await telegram('sendMessage', { chat_id: Number(config.chat), text: notice.text });
+          config.noticeDelivery.ids.push(notice.id);
           config.lastDelivery = new Date().toISOString();
+          await save();
         }
         config.reminderDay = day;
         await save();

@@ -1,7 +1,7 @@
 import { today } from '../src/domain.js';
 import { actionFromCommand, applyTelegramDraft, describeAction, helpText, reminderText, telegramReminderSamples } from './telegram-actions.js';
 import { previousReportMonth, scheduledTelegramReports, telegramReport } from './telegram-reports.js';
-import { telegramNotices, telegramNoticeExamples } from './telegram-notices.js';
+import { telegramNotices, telegramNoticeExamples, telegramVerificationExamples } from './telegram-notices.js';
 import { applyMeterAlbum, recognizeMeterAlbum } from './telegram-meter-album.js';
 import { voiceCommand } from './telegram-voice.js';
 import { recognizeTelegramPhoto } from './telegram-vision.js';
@@ -322,12 +322,13 @@ export async function handleTelegram(request, env, portfolio) {
           }
           return reply({ sent: config.reportRequest.sent, asOf: requestDay });
         }
-        const previewType = typeof body.rentPreviewId === 'string' ? 'rent' : 'photos';
-        const previewId = body.rentPreviewId ?? body.meterPreviewId;
+        const previewType = typeof body.verificationPreviewId === 'string' ? 'verification' :
+          typeof body.rentPreviewId === 'string' ? 'rent' : 'photos';
+        const previewId = body.verificationPreviewId ?? body.rentPreviewId ?? body.meterPreviewId;
         if (typeof previewId === 'string' && /^[a-f0-9-]{36}$/.test(previewId)) {
           if (!config.chat || !config.token) return reply({ error: 'Сначала привяжите личный чат Telegram.' }, 409);
           const { state } = await portfolio.read();
-          const examples = telegramNoticeExamples(state);
+          const examples = previewType === 'verification' ? { verification: telegramVerificationExamples(state) } : telegramNoticeExamples(state);
           if (config.noticePreview?.id !== previewId || config.noticePreview.type !== previewType) {
             config.noticePreview = { id: previewId, type: previewType, sent: 0 };
           }

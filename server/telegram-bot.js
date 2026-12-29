@@ -34,6 +34,7 @@ function publicStatus(config) {
     webLink: config.username ? 'https://web.telegram.org/a/#@' + config.username : null,
     pairWindow: Boolean(pairCode),
     lastDelivery: config.lastDelivery || null,
+    lastVoice: config.lastVoice || null,
     pairCommand: pairCode ? '/pair ' + pairCode : null,
     lastDueReply: config.lastDueReply || null,
     candidates: pairCode ? (config.candidates || []).map(({ id, label }) => ({ id, label })) : [],
@@ -113,8 +114,17 @@ async function processMessage(config, update, telegram, portfolio) {
   }
   const { state, revision } = await portfolio.read();
   if (message.voice) {
-    try { content = await voiceCommand(message.voice, state, telegram, config.token, config.visionKey); }
-    catch (error) { await send(error.message); return; }
+    // Keep a delivery receipt without storing the audio or its transcript.
+    config.lastVoice = { status: 'received', at: new Date().toISOString() };
+    try {
+      content = await voiceCommand(message.voice, state, telegram, config.token, config.visionKey);
+      config.lastVoice.status = 'recognized';
+    } catch (error) {
+      await send(error.message);
+      config.lastVoice.status = 'recognition_failed';
+      config.lastVoice.reason = error.reason || 'invalid_voice';
+      return;
+    }
   }
   if (['/help', '/start', '/list'].includes(content)) { await send(helpText(state)); return; }
   const report = content.match(/^\/(month|year)(?:@\w+)?(?:\s+(\S+))?$/);
@@ -126,8 +136,11 @@ async function processMessage(config, update, telegram, portfolio) {
       if (period.length !== (report[1] === 'month' ? 7 : 4)) throw Error('Проверьте формат в /help.');
       text = telegramReport(state, period, day);
     } catch (error) { await send(error.message); return; }
-    await send(text);
+    const reply = await send(text);
     config.lastDelivery = new Date().toISOString();
+    if (message.voice) config.lastVoice = {
+      status: 'report_sent', period, at: config.lastDelivery, messageId: reply.message_id,
+    };
     return;
   }
   if (content === '/due') {
@@ -318,7 +331,7 @@ export async function handleTelegram(request, env, portfolio) {
       }
       config.lastRun = new Date().toISOString();
       await save();
-      return reply({ configured: true, paired: Boolean(config.chat), processed: updates.length, lastDueReply: config.lastDueReply || null });
+      return reply({ configured: true, paired: Boolean(config.chat), processed: updates.length, lastDueReply: config.lastDueReply || null, lastVoice: config.lastVoice || null });
     } finally {
       await db.prepare('UPDATE telegram_bot SET lease = 0 WHERE id = 1 AND lease = ?').bind(lease).run();
     }

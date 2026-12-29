@@ -11,15 +11,12 @@ const propertyLabel = property => property.address || property.title;
 
 export function meterPhotoText(property, readingDay) {
   return [
-    'Показания счётчиков',
-    '',
     `Здравствуйте! Пожалуйста, пришлите фотографии показаний на ${displayDate(readingDay)}:`,
     '• газ',
     '• свет (электричество)',
     '• холодная вода',
     '',
-    'Пожалуйста, сфотографируйте цифры крупно, чтобы они читались. Спасибо!',
-    '',
+    'Спасибо!',
     `Квартира: ${propertyLabel(property)}.`,
   ].join('\n');
 }
@@ -29,11 +26,10 @@ function rentNotice(property, charge, day) {
   const heading = alertDay === day ? 'Аренда завтра' : `Напоминание на ${displayDate(alertDay)}`;
   return [
     heading,
-    `Дата оплаты по договору: ${displayDate(charge.due)}.`,
-    `Осталось получить: ${money(charge.debt)}.`,
-    'Согласуйте удобное время и отметьте платёж после получения.',
-    '',
     `Квартира: ${propertyLabel(property)}.`,
+    `День расчёта: ${displayDate(charge.due)}.`,
+    `Оплата к получению: ${money(charge.debt)}.`,
+    'Согласуйте удобное время и отметьте платёж после получения.',
   ].join('\n');
 }
 

@@ -2,6 +2,7 @@ import { today } from '../src/domain.js';
 import { actionFromCommand, applyTelegramDraft, describeAction, helpText, reminderText, telegramReminderSamples } from './telegram-actions.js';
 import { previousReportMonth, scheduledTelegramReports, telegramReport } from './telegram-reports.js';
 import { telegramNotices, telegramNoticeExamples } from './telegram-notices.js';
+import { applyMeterAlbum, recognizeMeterAlbum } from './telegram-meter-album.js';
 import { voiceCommand } from './telegram-voice.js';
 import { recognizeTelegramPhoto } from './telegram-vision.js';
 
@@ -82,6 +83,46 @@ async function configure(config, body, portfolio) {
     pairCode: crypto.randomUUID().replaceAll('-', ''), pairUntil: Date.now() + 15 * 60_000 };
 }
 
+async function collectMeterPhotos(config, message, send, telegram, portfolio) {
+  const reply = message.reply_to_message;
+  const meterReply = Number(reply?.from?.id) === Number(config.botId) && reply?.text?.includes('пришлите фотографии показаний на');
+  const group = message.media_group_id ? 'album:' + message.media_group_id : meterReply ? 'reply:' + reply.message_id : '';
+  if (!message.photo?.length || !group) return false;
+  const now = Date.now();
+  config.meterGroups = (config.meterGroups || []).filter(item => item.expires > now);
+  if ((config.finishedMeterGroups || []).includes(group)) return true;
+  let batch = config.meterGroups.find(item => item.group === group);
+  if (!batch) {
+    batch = { group, photos: [], expires: now + 60 * 60_000 };
+    config.meterGroups = [...config.meterGroups.slice(-4), batch];
+  }
+  const photo = message.photo.at(-1);
+  const photoId = photo.file_unique_id || photo.file_id;
+  if (!batch.photos.some(item => item.photoId === photoId)) batch.photos.push({
+    photoId, photo: { file_id: photo.file_id, file_size: photo.file_size },
+    caption: (message.caption || '').slice(0, 500),
+    reply: meterReply ? reply.text.slice(0, 700) : '', replyBot: meterReply ? reply.from.id : null,
+  });
+  if (batch.photos.length < 3) return true;
+  let draft;
+  try {
+    const { state } = await portfolio.read();
+    draft = await recognizeMeterAlbum(batch.photos, state, telegram, config);
+  } catch (error) {
+    const expected = /^(Для распознавания|Фото слишком|Сервис распознавания|Не удалось|Не смог)/.test(error.message);
+    await send(expected ? error.message : 'Не удалось обработать фотографии. Отправьте три фото одним альбомом.');
+  }
+  if (draft) {
+    const code = crypto.randomUUID().slice(0, 8);
+    await send(`Проверьте три показания\n${draft.summary}\n\nЗаписать все три: /yes ${code}\nОтменить: /cancel ${code}`);
+    config.meterDrafts = [...(config.meterDrafts || []).filter(item => item.expires > now).slice(-5),
+      { ...draft, code, id: 'tg-meter-' + crypto.randomUUID(), expires: now + 72 * 60 * 60_000 }];
+  }
+  config.meterGroups = config.meterGroups.filter(item => item.group !== group);
+  if (message.media_group_id) config.finishedMeterGroups = [...(config.finishedMeterGroups || []).slice(-19), group];
+  return true;
+}
+
 async function processMessage(config, update, telegram, portfolio) {
   const message = update.message;
   if (message?.chat?.type !== 'private' || message.chat.id !== message.from?.id) return;
@@ -108,6 +149,29 @@ async function processMessage(config, update, telegram, portfolio) {
     return;
   }
   if (config.chat !== chat) return;
+  if (await collectMeterPhotos(config, message, send, telegram, portfolio)) return;
+  const albumDecision = content.match(/^\/(yes|cancel) ([a-f0-9]{8})$/);
+  const meterDraft = albumDecision && (config.meterDrafts || []).find(item => item.code === albumDecision[2] && item.expires > Date.now());
+  if (meterDraft) {
+    if (albumDecision[1] === 'yes') {
+      const { state, revision } = await portfolio.read();
+      let added;
+      try { added = applyMeterAlbum(state, meterDraft); }
+      catch (error) { await send(error.message); return; }
+      if (added) {
+        const saved = await portfolio.save(revision, state);
+        if (!saved.ok) {
+          await send(saved.status === 409 ? 'Данные изменились. Повторите подтверждение.' : 'Сохранение отклонено. Проверьте показания в приложении.');
+          return;
+        }
+      }
+      await send(`${added ? 'Показания сохранены в годовой таблице Rental Apart KW.' : 'Эти показания уже записаны.'}\n\n${meterDraft.summary}`);
+    } else {
+      await send('Черновик показаний отменён.');
+    }
+    config.meterDrafts = config.meterDrafts.filter(item => item.code !== meterDraft.code);
+    return;
+  }
   if (content === '/cancel') {
     await send('Черновик отменён.');
     delete config.pending;
@@ -258,21 +322,23 @@ export async function handleTelegram(request, env, portfolio) {
           }
           return reply({ sent: config.reportRequest.sent, asOf: requestDay });
         }
-        if (typeof body.meterPreviewId === 'string' && /^[a-f0-9-]{36}$/.test(body.meterPreviewId)) {
+        const previewType = typeof body.rentPreviewId === 'string' ? 'rent' : 'photos';
+        const previewId = body.rentPreviewId ?? body.meterPreviewId;
+        if (typeof previewId === 'string' && /^[a-f0-9-]{36}$/.test(previewId)) {
           if (!config.chat || !config.token) return reply({ error: 'Сначала привяжите личный чат Telegram.' }, 409);
           const { state } = await portfolio.read();
           const examples = telegramNoticeExamples(state);
-          if (config.meterPreview?.id !== body.meterPreviewId) {
-            config.meterPreview = { id: body.meterPreviewId, sent: 0 };
+          if (config.noticePreview?.id !== previewId || config.noticePreview.type !== previewType) {
+            config.noticePreview = { id: previewId, type: previewType, sent: 0 };
           }
           const telegram = telegramClient(config.token);
-          for (const text of examples.photos.slice(config.meterPreview.sent)) {
+          for (const text of examples[previewType].slice(config.noticePreview.sent)) {
             await telegram('sendMessage', { chat_id: Number(config.chat), text: 'Предпросмотр уведомления\n\n' + text });
-            config.meterPreview.sent++;
+            config.noticePreview.sent++;
             config.lastDelivery = new Date().toISOString();
             await save();
           }
-          return reply({ sent: config.meterPreview.sent, ...examples });
+          return reply({ sent: config.noticePreview.sent, ...examples });
         }
         if (typeof body.testReminderId === 'string' && /^[a-f0-9-]{36}$/.test(body.testReminderId)) {
           if (!config.chat || !config.token) return reply({ error: 'Сначала привяжите личный чат Telegram.' }, 409);

@@ -234,15 +234,20 @@ export async function handleTelegram(request, env, portfolio) {
           if (!config.chat || !config.token) return reply({ error: 'Сначала привяжите личный чат Telegram.' }, 409);
           const day = today();
           if (config.reportRequest?.id !== body.reportRequestId) {
-            config.reportRequest = { id: body.reportRequestId, day, sent: [] };
+            const periods = typeof body.reportPeriod === 'string'
+              ? [body.reportPeriod] : [previousReportMonth(day), day.slice(0, 4)];
+            config.reportRequest = { id: body.reportRequestId, day, periods, sent: [] };
           }
           const { state } = await portfolio.read();
           const telegram = telegramClient(config.token);
           const requestDay = config.reportRequest.day;
-          for (const period of [previousReportMonth(requestDay), requestDay.slice(0, 4)]) {
+          for (const period of config.reportRequest.periods || [previousReportMonth(requestDay), requestDay.slice(0, 4)]) {
             if (config.reportRequest.sent.includes(period)) continue;
+            let text;
+            try { text = telegramReport(state, period, requestDay); }
+            catch (error) { return reply({ error: error.message }, 400); }
             try {
-              await telegram('sendMessage', { chat_id: Number(config.chat), text: telegramReport(state, period, requestDay) });
+              await telegram('sendMessage', { chat_id: Number(config.chat), text });
             } catch {
               return reply({ sent: config.reportRequest.sent, error: 'Telegram отклонил отчёт.' }, 502);
             }

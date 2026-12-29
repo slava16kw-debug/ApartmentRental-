@@ -3,12 +3,12 @@ import { monthOf, today } from '../src/domain.js';
 const guidance = 'Голосом можно запросить отчёт за месяц или год, спросить о сроках, продиктовать платёж или показание. Для записи назовите квартиру и значение.';
 
 const monthNames = [
-  /(?<!\p{L})январ(?:ь|я|е)(?!\p{L})/iu, /(?<!\p{L})феврал(?:ь|я|е)(?!\p{L})/iu,
-  /(?<!\p{L})март(?:а|е)?(?!\p{L})/iu, /(?<!\p{L})апрел(?:ь|я|е)(?!\p{L})/iu,
-  /(?<!\p{L})ма(?:й|я|е)(?!\p{L})/iu, /(?<!\p{L})июн(?:ь|я|е)(?!\p{L})/iu,
-  /(?<!\p{L})июл(?:ь|я|е)(?!\p{L})/iu, /(?<!\p{L})август(?:а|е)?(?!\p{L})/iu,
-  /(?<!\p{L})сентябр(?:ь|я|е)(?!\p{L})/iu, /(?<!\p{L})октябр(?:ь|я|е)(?!\p{L})/iu,
-  /(?<!\p{L})ноябр(?:ь|я|е)(?!\p{L})/iu, /(?<!\p{L})декабр(?:ь|я|е)(?!\p{L})/iu,
+  /(?<!\p{L})январ(?:ь|я|е|ю)(?!\p{L})/iu, /(?<!\p{L})феврал(?:ь|я|е|ю)(?!\p{L})/iu,
+  /(?<!\p{L})март(?:а|е|у)?(?!\p{L})/iu, /(?<!\p{L})апрел(?:ь|я|е|ю)(?!\p{L})/iu,
+  /(?<!\p{L})ма(?:й|я|е)(?!\p{L})/iu, /(?<!\p{L})июн(?:ь|я|е|ю)(?!\p{L})/iu,
+  /(?<!\p{L})июл(?:ь|я|е|ю)(?!\p{L})/iu, /(?<!\p{L})август(?:а|е|у)?(?!\p{L})/iu,
+  /(?<!\p{L})сентябр(?:ь|я|е|ю)(?!\p{L})/iu, /(?<!\p{L})октябр(?:ь|я|е|ю)(?!\p{L})/iu,
+  /(?<!\p{L})ноябр(?:ь|я|е|ю)(?!\p{L})/iu, /(?<!\p{L})декабр(?:ь|я|е|ю)(?!\p{L})/iu,
 ];
 
 export function resolveVoiceReportMonth(text, command, day) {
@@ -18,7 +18,7 @@ export function resolveVoiceReportMonth(text, command, day) {
   const [year, currentMonth] = day.split('-').map(Number);
   const month = matches[0];
   const writtenYear = text.match(/\b(20\d\d)\b/)?.[1];
-  const previousYear = /прошлог[оo] года|предыдущего года/i.test(text);
+  const previousYear = /прошлого года|предыдущего года/i.test(text);
   const thisYear = /этого года|текущего года/i.test(text);
   const reportYear = writtenYear || (previousYear ? year - 1 : thisYear || month <= currentMonth ? year : year - 1);
   return `/month ${reportYear}-${String(month).padStart(2, '0')}`;

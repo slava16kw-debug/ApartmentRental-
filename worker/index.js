@@ -8,6 +8,7 @@ import { initialState, validateState } from '../src/domain.js';
 import { handleReminderPush } from '../server/reminder-push.js';
 import { handleTelegram } from '../server/telegram-bot.js';
 import { handlePortfolio } from '../server/portfolio-api.js';
+import { handleJanuaryExcel } from '../server/january-excel-sync.js';
 const publicAssets = new Map(Object.entries(JSON.parse(publicFiles)).map(([path, file]) => [path, {
   contentType: file.contentType,
   body: Uint8Array.from(atob(file.body), character => character.charCodeAt(0)),
@@ -21,6 +22,13 @@ const worker = {
     // This shared family workspace is intentionally deployed behind owner-private
     // Sites authentication. It must not be deployed to a public Worker endpoint.
     if (env.PRIVATE_SITE !== 'true') return json({ error: 'Не настроен приватный доступ приложения.' }, 503);
+    if (['/api/excel-january', '/api/excel-january/key'].includes(url.pathname)) {
+      return handleJanuaryExcel(request, env.DB, async () => {
+        const response = await worker.fetch(new Request(new URL('/api/portfolio', url)), env);
+        if (!response.ok) throw Error('Portfolio unavailable');
+        return (await response.json()).state;
+      });
+    }
     if (['/api/telegram', '/api/telegram/tick', '/api/telegram/webhook'].includes(url.pathname)) {
       const portfolioUrl = new URL('/api/portfolio', url);
       return handleTelegram(request, env, {

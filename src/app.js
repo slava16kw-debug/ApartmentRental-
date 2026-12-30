@@ -32,6 +32,7 @@ let workbookMode = hasLinkedYear ? 'year' : 'auto';
 let workbookMonth = today().slice(5, 7);
 const workbookLink = 'https://docs.google.com/spreadsheets/d/1KFf_5oJz6Ssai2b6Ee1SxjFkhqNz4918/edit';
 const googleWorkbookLink = 'https://docs.google.com/spreadsheets/d/1EAHe36w_Db3mHEzjEfxbGBs5EvO7xUjlIVD7WrKLyeI/edit';
+let googleWorkbookSetupKey = '';
 const utilitySelection = new Set();
 if (new URLSearchParams(location.search).get('view') === 'utilities') currentView = 'utilities';
 if (new URLSearchParams(location.search).get('view') === 'settings') currentView = 'settings';
@@ -615,13 +616,20 @@ async function handleAction(action, el) {
       error: 'Последняя попытка завершилась ошибкой. Проверьте доступ веб-приложения Google и повторите сверку.',
     };
     const status = connected ? (messages[result?.status] || 'Подключение подтверждено, ожидается первая сверка.') : 'Подключение ещё не настроено.';
-    const key = Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, '0')).join('');
-    return modal('Перенос в Google Таблицу', esc(status), `<ol><li>В новой Google Таблице откройте «Расширения → Apps Script». Вставьте <a href="/rental-google-sync.gs" download>код переноса</a> вместо шаблона.</li><li>В настройках проекта добавьте свойство <code>RENTAL_SYNC_KEY</code> со значением из поля «Ключ».</li><li>Разверните веб-приложение от своего имени с доступом «Все» и вставьте URL, оканчивающийся на <code>/exec</code>.</li></ol>${input('secret', 'Ключ', key, 'text', 'required spellcheck="false" autocomplete="off"', true)}${input('endpoint', 'URL веб-приложения Google', '', 'url', 'required', true)}`, async (fd) => {
+    if (!googleWorkbookSetupKey) googleWorkbookSetupKey = Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, '0')).join('');
+    return modal('Перенос в Google Таблицу', esc(status), `<ol><li>В новой Google Таблице откройте «Расширения → Apps Script». Вставьте <a href="/rental-google-sync.gs" download>код переноса</a> вместо шаблона.</li><li>В настройках проекта добавьте свойство <code>RENTAL_SYNC_KEY</code> со значением из поля «Ключ».</li><li>Разверните веб-приложение от своего имени с доступом «Все» и вставьте URL, оканчивающийся на <code>/exec</code>.</li></ol>${input('secret', 'Ключ', googleWorkbookSetupKey, 'password', 'required spellcheck="false" autocomplete="new-password"', true)}${btn('Скопировать ключ', 'google-workbook-copy-key', 'copy')}${input('endpoint', 'URL веб-приложения Google', '', 'url', 'required', true)}`, async (fd) => {
       const saved = await fetch('/api/google-workbook', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ endpoint: fd.get('endpoint'), secret: fd.get('secret') }) });
       const data = await saved.json();
       if (!saved.ok) throw Error(data.error || 'Не удалось подключить Google Таблицу.');
+      googleWorkbookSetupKey = '';
       toast('Google Таблица подключена. Сверка запущена.');
     }, { submitLabel: 'Подключить', footer: connected ? btn('Сверить сейчас', 'google-workbook-retry', 'refresh') : '' });
+  }
+  if (action === 'google-workbook-copy-key') {
+    const field = el.closest('form').elements.secret;
+    try { await navigator.clipboard.writeText(field.value); toast('Ключ скопирован'); }
+    catch { field.type = 'text'; field.focus(); field.select(); }
+    return;
   }
   if (action === 'google-workbook-retry') {
     const response = await fetch('/api/google-workbook', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ retry: true }) });

@@ -3,10 +3,16 @@ import { telegramPhotoUrl } from './telegram-vision.js';
 
 const resourceOrder = ['gas', 'power', 'water'];
 const normalize = text => String(text || '').toLowerCase().replaceAll('ё', 'е').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const meterAliases = {
+  p17: ['окружная', 'окружной', 'большая окружная', 'большой окружной', '4 я большая окружная', '4 й большой окружной', 'четвертая большая окружная', 'четвертой большой окружной', 'четверть большой окружной'],
+  p741: ['крымский', 'крымском', 'крымский проезд', 'крымском проезде', 'крымскому проезду'],
+  p231: ['денисова', 'в денисова', 'василия денисова'],
+};
 
 export function meterAddress(state, text) {
   const caption = ' ' + normalize(text) + ' ';
-  const shortAddress = normalize(String(text || '').replace(/\b20\d{2}-\d{2}-\d{2}\b/g, ' '));
+  const shortAddresses = String(text || '').split('\n').map(line => normalize(line.replace(/\b20\d{2}-\d{2}-\d{2}\b/g, ' '))
+    .replace(/^(?:(?:это|квартира|на) )+/, ''));
   const properties = state.properties.filter(p => state.meters.some(m => !m.retired && m.propertyId === p.id));
   const matches = properties.filter(p => {
     if ([p.id, p.title, p.address].some(name => {
@@ -15,7 +21,7 @@ export function meterAddress(state, text) {
     })) return true;
     const apartment = normalize(p.address).match(/(?:^| )кв (\d+)$/u)?.[1];
     if (apartment && new RegExp(`(?:^| )кв(?:артира)? ${apartment}(?: |$)`, 'u').test(caption)) return true;
-    return normalize(p.address).includes('большая окружная') && /^(?:это |на )?(?:большая )?окружная$/.test(shortAddress);
+    return shortAddresses.some(name => meterAliases[p.id]?.includes(name));
   });
   return matches.length === 1 ? matches[0] : null;
 }

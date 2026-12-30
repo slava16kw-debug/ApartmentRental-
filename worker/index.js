@@ -22,7 +22,7 @@ const worker = {
     // This shared family workspace is intentionally deployed behind owner-private
     // Sites authentication. It must not be deployed to a public Worker endpoint.
     if (env.PRIVATE_SITE !== 'true') return json({ error: 'Не настроен приватный доступ приложения.' }, 503);
-    if (['/api/excel-january', '/api/excel-january/key'].includes(url.pathname)) {
+    if (['/api/excel-january', '/api/excel-january/key', '/api/excel-sync', '/api/excel-sync/key'].includes(url.pathname)) {
       return handleJanuaryExcel(request, env.DB, async () => {
         const response = await worker.fetch(new Request(new URL('/api/portfolio', url)), env);
         if (!response.ok) throw Error('Portfolio unavailable');

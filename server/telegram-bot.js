@@ -91,11 +91,17 @@ async function configure(config, body, portfolio) {
 }
 
 async function collectMeterPhotos(config, message, send, telegram, portfolio) {
+  if (!message.photo?.length || /^\/(pay|meter)(\s|$)/.test(message.caption || '')) return false;
   const reply = message.reply_to_message;
   const meterReply = Number(reply?.from?.id) === Number(config.botId) && reply?.text?.includes('пришлите фотографии показаний на');
-  const group = message.media_group_id ? 'album:' + message.media_group_id : meterReply ? 'reply:' + reply.message_id : '';
-  if (!message.photo?.length || !group) return false;
   const now = Date.now();
+  if (!message.media_group_id && !meterReply && !(config.meterAddress?.expires > now) && message.caption) {
+    const { state } = await portfolio.read();
+    if (meterAddress(state, message.caption)) config.meterAddress = { caption: message.caption.slice(0, 500), expires: now + 60 * 60_000 };
+  }
+  const group = message.media_group_id ? 'album:' + message.media_group_id : meterReply ? 'reply:' + reply.message_id :
+    config.meterAddress?.expires > now ? 'address:' + config.meterAddress.expires : '';
+  if (!group) return false;
   config.meterGroups = (config.meterGroups || []).filter(item => item.expires > now);
   if ((config.finishedMeterGroups || []).includes(group)) return true;
   let batch = config.meterGroups.find(item => item.group === group);
@@ -285,7 +291,7 @@ async function processMessage(config, update, telegram, portfolio) {
         delete config.unassignedMeterAlbum;
       } else {
         config.meterAddress = { caption, expires: Date.now() + 60 * 60_000 };
-        await send(`Квартира: ${address}. Отправьте три фото счётчиков одним альбомом.`);
+        await send(`Квартира: ${address}. Отправьте три фото счётчиков одним альбомом или по одному.`);
       }
       return;
     }

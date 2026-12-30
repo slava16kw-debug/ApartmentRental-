@@ -10,7 +10,12 @@ const hints = {
   key: 'Код Google ответил, но отклонил проверку. Сверьте значение RENTAL_SYNC_KEY в свойствах скрипта с полем «Ключ» в приложении и убедитесь, что владелец развертывания может открыть новую таблицу.',
   target: 'Скрипт подключён к другой таблице или в ней нет листа «2027». Используйте код переноса из Rental Apart KW для новой таблицы.',
   network: 'Не удалось получить ответ от Google. Повторите попытку. Если ошибка повторяется, проверьте развертывание Apps Script.',
+  timeout: 'Google не завершил сверку вовремя. Повторите её через «Сверить сейчас».',
+  records: 'В приложении есть неоднозначные показания для одной ячейки. Проверьте записи и повторите сверку.',
+  result: 'Google не вернул результат записи в ожидаемом формате. Проверьте версию кода в развертывании.',
 };
+const errorReason = error => error?.name === 'TimeoutError' || error?.name === 'AbortError' ? 'timeout' :
+  Object.hasOwn(hints, error?.message) ? error.message : 'network';
 
 async function configuration(db) {
   try { return await db.prepare('SELECT * FROM google_workbook_sync WHERE id = 1').first(); }
@@ -18,7 +23,7 @@ async function configuration(db) {
 }
 
 async function invokeScript(config, payload) {
-  const signal = AbortSignal.timeout(18000);
+  const signal = AbortSignal.timeout(25000);
   let response = await fetch(config.endpoint, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, redirect: 'manual', signal,
     body: JSON.stringify({ ...payload, key: config.secret, spreadsheetId: googleWorkbookId }),
@@ -53,16 +58,22 @@ export async function syncGoogleWorkbook(db, snapshot, { force = false } = {}) {
   if (revision < config.last_revision) return;
   let result;
   let fingerprint = null;
+  let reason = 'records';
+  const started = Date.now();
   try {
     const records = workbookRecords(snapshot.state).sort((a, b) => `${a.period}/${a.property}/${a.type}`.localeCompare(`${b.period}/${b.property}/${b.type}`));
     fingerprint = JSON.stringify(records);
     if (!force && config.fingerprint === fingerprint && JSON.parse(config.result || '{}').status === 'synced') return;
+    reason = 'network';
     const data = await invokeScript(config, { operation: 'sync', revision, records });
     if (data.stale) return;
     const conflicts = Array.isArray(data.conflicts) ? data.conflicts.slice(0, 18).filter(x => typeof x === 'string' && /^[\w!:/-]{1,60}$/.test(x)) : [];
-    if (!Number.isInteger(data.written) || !Number.isInteger(data.matched) || !Array.isArray(data.conflicts)) throw Error('Invalid script response');
+    if (!Number.isInteger(data.written) || !Number.isInteger(data.matched) || !Array.isArray(data.conflicts)) throw Error('result');
     result = { status: data.conflicts.length ? 'conflict' : 'synced', written: data.written, matched: data.matched, conflicts };
-  } catch { result = { status: 'error' }; }
+  } catch (error) {
+    const detail = reason === 'records' ? reason : errorReason(error);
+    result = { status: 'error', reason: detail, hint: hints[detail], elapsedMs: Date.now() - started };
+  }
   await db.prepare('UPDATE google_workbook_sync SET last_revision = ?, result = ?, fingerprint = ? WHERE id = 1 AND generation = ? AND last_revision <= ?')
     .bind(revision, JSON.stringify({ ...result, at: new Date().toISOString() }), fingerprint, config.generation, revision).run();
 }
@@ -85,7 +96,7 @@ export async function handleGoogleWorkbook(request, db, readSnapshot, ctx) {
         return reply({ error: 'Укажите URL веб-приложения Apps Script с окончанием /exec и ключ из 64 символов.' }, 400);
       }
       try { if (!(await invokeScript({ endpoint, secret }, { operation: 'ping' })).ready) throw Error('target'); }
-      catch (error) { return reply({ error: Object.hasOwn(hints, error.message) ? hints[error.message] : hints.network }, 422); }
+      catch (error) { return reply({ error: hints[errorReason(error)] }, 422); }
       await db.prepare('CREATE TABLE IF NOT EXISTS google_workbook_sync (id INTEGER PRIMARY KEY, endpoint TEXT NOT NULL, secret TEXT NOT NULL, generation TEXT NOT NULL, last_revision INTEGER NOT NULL DEFAULT -1, result TEXT, fingerprint TEXT)').run();
       await db.prepare('INSERT OR REPLACE INTO google_workbook_sync (id, endpoint, secret, generation) VALUES (1, ?, ?, ?)')
         .bind(endpoint, secret, crypto.randomUUID()).run();

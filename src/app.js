@@ -613,7 +613,7 @@ async function handleAction(action, el) {
     const messages = {
       synced: `Сверено: ${Number(result?.matched || 0)}. Записано: ${Number(result?.written || 0)}.`,
       conflict: `Проверьте ячейки: ${(result?.conflicts || []).join(', ')}.`,
-      error: 'Последняя попытка завершилась ошибкой. Проверьте доступ веб-приложения Google и повторите сверку.',
+      error: result?.hint || 'Последняя попытка завершилась ошибкой. Проверьте доступ веб-приложения Google и повторите сверку.',
     };
     const status = connected ? (messages[result?.status] || 'Подключение подтверждено, ожидается первая сверка.') : 'Подключение ещё не настроено.';
     if (!googleWorkbookSetupKey) googleWorkbookSetupKey = Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, '0')).join('');

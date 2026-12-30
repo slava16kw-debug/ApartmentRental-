@@ -1,6 +1,8 @@
 import { contractForMonth, isDate, monthOf, money, number, RESOURCES, today } from '../src/domain.js';
 import { reminders } from '../src/reminders.js';
 
+export const apartmentShortCodes = new Map([['1', 'p231'], ['2', 'p741'], ['3', 'p17']]);
+
 export function reminderText(state, date, dueOnly = false) {
   const list = reminders(state, date).filter(item => !dueOnly || item.date === date);
   return list.map(item => item.type === 'readings'
@@ -17,6 +19,7 @@ export const telegramReminderSamples = [
 export function helpText(state) {
   return [
     'Rental Apart KW',
+    'Короткие номера: 1 — Денисова, 2 — Крымский, 3 — Окружная.',
     ...state.properties.map(p => `${p.id} — ${p.title}`),
     '',
     'Голосовые до 1 минуты: отчёты, ближайшие сроки, черновики платежей и показаний.',
@@ -26,14 +29,15 @@ export function helpText(state) {
     '/year [ГГГГ] — отчёт за текущий или указанный год',
     '/pay p231 50000 2026-12 2026-12-06 перевод — получена аренда',
     '/meter p231 water 1048 2026-12-01 — показание (water, gas, power)',
-    'Для счётчиков отправьте три фото одним альбомом в ответ на запрос или добавьте адрес в подпись.',
+    'Для счётчиков отправьте три фото одним альбомом или по одному после адреса. Можно указать короткий номер квартиры.',
     'Можно прислать квитанцию с подписью в формате /pay или /meter. При включённом распознавании подпись необязательна.',
     'Для записи отправьте команду подтверждения из черновика. /cancel — отменить.',
   ].join('\n');
 }
 
 export function actionFromCommand(state, command, date = today()) {
-  const [kind, propertyId, first, second, third, fourth, ...extra] = command.trim().split(/\s+/);
+  const [kind, apartment, first, second, third, fourth, ...extra] = command.trim().split(/\s+/);
+  const propertyId = apartmentShortCodes.get(apartment) || apartment;
   const valueText = kind === '/pay' ? first : second;
   if (!['/pay', '/meter'].includes(kind)) throw Error('Укажите /pay или /meter. Форматы есть в /help.');
   const property = state.properties.find(p => p.id === propertyId);

@@ -1,5 +1,6 @@
 import { addMonths, isDate, monthOf, number, RESOURCES, today } from '../src/domain.js';
 import { telegramPhotoUrl } from './telegram-vision.js';
+import { apartmentShortCodes } from './telegram-actions.js';
 
 const resourceOrder = ['gas', 'power', 'water'];
 const normalize = text => String(text || '').toLowerCase().replaceAll('ё', 'е').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -21,7 +22,7 @@ export function meterAddress(state, text) {
     })) return true;
     const apartment = normalize(p.address).match(/(?:^| )кв (\d+)$/u)?.[1];
     if (apartment && new RegExp(`(?:^| )кв(?:артира)? ${apartment}(?: |$)`, 'u').test(caption)) return true;
-    return shortAddresses.some(name => meterAliases[p.id]?.includes(name));
+    return shortAddresses.some(name => apartmentShortCodes.get(name) === p.id || meterAliases[p.id]?.includes(name));
   });
   return matches.length === 1 ? matches[0] : null;
 }

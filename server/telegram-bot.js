@@ -538,7 +538,7 @@ export async function handleTelegram(request, env, portfolio, ctx) {
       }
       const day = today();
       const moscowHour = new Intl.DateTimeFormat('en-GB', {timeZone:'Europe/Moscow', hour:'2-digit', hourCycle:'h23'}).format(new Date());
-      if (config.chat && Number(moscowHour) >= 9 && config.reminderDay !== day) {
+      if (config.chat && Number(moscowHour) >= 10 && config.reminderDay !== day) {
         const { state } = await portfolio.read();
         const notices = telegramNotices(state, day, { includeModels: Boolean(config.visionKey) });
         if (config.noticeDelivery?.day !== day) config.noticeDelivery = { day, ids: [] };

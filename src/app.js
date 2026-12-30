@@ -31,6 +31,7 @@ let utilityWrites = Promise.resolve();
 let workbookMode = hasLinkedYear ? 'year' : 'auto';
 let workbookMonth = today().slice(5, 7);
 const workbookLink = 'https://docs.google.com/spreadsheets/d/1KFf_5oJz6Ssai2b6Ee1SxjFkhqNz4918/edit';
+const googleWorkbookLink = 'https://docs.google.com/spreadsheets/d/1EAHe36w_Db3mHEzjEfxbGBs5EvO7xUjlIVD7WrKLyeI/edit';
 const utilitySelection = new Set();
 if (new URLSearchParams(location.search).get('view') === 'utilities') currentView = 'utilities';
 if (new URLSearchParams(location.search).get('view') === 'settings') currentView = 'settings';
@@ -220,8 +221,8 @@ function forecast() {
   return `<div class="report-row"><span>Уже получено аренды</span><strong>${money(f.rent)}</strong></div><div class="report-row"><span>Начисления будущих месяцев</span><strong>${money(future)}</strong></div><div class="report-row total"><span>Ориентир по поступлениям</span><strong>${money(f.rent + future)}</strong></div><p class="accounting-note">Прогноз при действующих и запланированных договорах, без будущих расходов и без гарантии оплаты. Не включает ещё не полученные суммы текущего месяца и долги прошлых месяцев. Фактической прибылью не является.</p>`;
 }
 function settingsView() {
-  const excelSync = authProvider === 'vercel' ? '' : `<p>Подтверждённые показания и полученная аренда переносятся в исходный Excel через Google Диск для компьютера.</p><a class="btn" href="/rental-excel-sync.ps1" download>${icon('download')}Скачать перенос для Windows</a> ${btn('Ключ для переноса', 'excel-sync-key', 'settings')}`;
-  const excelPanel = demo ? '' : `<section class="panel settings-block"><h2>Excel на Google Диске</h2>${excelSync}<a class="btn" href="${workbookLink}" target="_blank" rel="noopener noreferrer">${icon('file')}Открыть исходный Excel</a></section>`;
+  const excelSync = authProvider === 'vercel' ? '' : `<p>Переносите показания и полученную аренду после сохранения записи.</p>${btn('Подключение и сверка', 'google-workbook-settings', 'settings')}`;
+  const excelPanel = demo ? '' : `<section class="panel settings-block"><h2>Google Таблицы</h2>${excelSync}<a class="btn" href="${googleWorkbookLink}" target="_blank" rel="noopener noreferrer">${icon('file')}Открыть Google Таблицу</a> <a class="btn" href="${workbookLink}" target="_blank" rel="noopener noreferrer">Исходный Excel</a></section>`;
   const telegramPanel = demo || authProvider === 'vercel' ? '' : `<section class="panel settings-block"><h2>Telegram</h2><p>Напоминания, аренда и показания через личного бота.</p>${btn('Настроить Telegram', 'telegram-settings', 'bell')}</section>`;
   return `<div class="settings-grid">${telegramPanel}${excelPanel}<section class="panel settings-block appearance-settings"><h2>Оформление</h2><p>Выберите удобную тему: белую, светлую или тёмную. Выбор сохраняется в этом браузере.</p>${themeSelector()}</section><section class="panel settings-block"><h2>Параметры учёта</h2><p>Начало учёта начислений: <strong>${shortDate(state.settings.accountingStart)}</strong><br>Цель арендных поступлений: <strong>${money(state.settings.annualGoal)} в год</strong><br>Предупреждение о поверке: за ${state.settings.reminderDays} дней.</p>${btn('Изменить параметры', 'preferences', 'settings')}<p>Историю прошлых лет можно импортировать. Изменение начала учёта влияет на ожидаемые начисления; полученные платежи сохраняются.</p></section><section class="panel settings-block"><h2>Тарифы на ресурсы</h2><p>Задайте цену за м³ воды, м³ газа и кВт·ч электричества для оценки стоимости потребления. Тарифы сохраняются с датой начала действия.</p>${btn('Добавить тариф', 'tariff', 'plus')}${state.tariffs.length ? `<p>${state.tariffs.slice(-4).map(t => `${esc(property(t.propertyId)?.title)} · ${RESOURCES[t.type].label}: ${number(t.rate)} ₽ с ${shortDate(t.start)}`).join('<br>')}</p>` : '<p>Тарифы пока не заданы.</p>'}</section><section class="panel settings-block"><h2>Перенести историю из Excel</h2><p>Загрузите исходный XLSX или CSV. Сначала покажем найденные записи: показатели, расходы и поступления. Выберите, какие записи подтвердить.</p>${btn('Импортировать файл', 'import', 'upload')}<p>Денежные записи требуют отдельного подтверждения. Итоги и накопительные суммы не дублируются как платежи.</p></section><section class="panel settings-block"><h2>Экспорт и резервные копии</h2><p>Excel удобен для просмотра и анализа. Полная JSON-копия содержит все настройки, историю договоров и операций для восстановления.</p>${btn('Отчёт Excel', 'export', 'download')}${btn('Скачать копию', 'backup', 'download')}${btn('Восстановить', 'restore', 'upload')}<p>Восстановление заменит текущие данные только после подтверждения. Перед ним автоматически скачивается копия текущего состояния.</p></section></div><div class="info-banner" style="margin-top:22px">${icon('shield')}Ваши записи хранятся в приватной серверной базе. Код приложения в GitHub не содержит адресов, контактов арендаторов и финансовой истории.</div>`;
 }
@@ -604,6 +605,29 @@ function telegramSetupModal(status) {
 
 async function handleAction(action, el) {
   const id = el?.dataset.id, period = el?.dataset.period;
+  if (action === 'google-workbook-settings') {
+    const response = await fetch('/api/google-workbook', { cache: 'no-store' });
+    if (!response.ok) throw Error('Не удалось проверить подключение к Google Таблицам.');
+    const { connected, result } = await response.json();
+    const messages = {
+      synced: `Сверено: ${Number(result?.matched || 0)}. Записано: ${Number(result?.written || 0)}.`,
+      conflict: `Проверьте ячейки: ${(result?.conflicts || []).join(', ')}.`,
+      error: 'Последняя попытка завершилась ошибкой. Проверьте доступ веб-приложения Google и повторите сверку.',
+    };
+    const status = connected ? (messages[result?.status] || 'Подключение подтверждено, ожидается первая сверка.') : 'Подключение ещё не настроено.';
+    const key = Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, '0')).join('');
+    return modal('Перенос в Google Таблицу', esc(status), `<ol><li>В новой Google Таблице откройте «Расширения → Apps Script». Вставьте <a href="/rental-google-sync.gs" download>код переноса</a> вместо шаблона.</li><li>В настройках проекта добавьте свойство <code>RENTAL_SYNC_KEY</code> со значением из поля «Ключ».</li><li>Разверните веб-приложение от своего имени с доступом «Все» и вставьте URL, оканчивающийся на <code>/exec</code>.</li></ol>${input('secret', 'Ключ', key, 'text', 'required spellcheck="false" autocomplete="off"', true)}${input('endpoint', 'URL веб-приложения Google', '', 'url', 'required', true)}`, async (fd) => {
+      const saved = await fetch('/api/google-workbook', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ endpoint: fd.get('endpoint'), secret: fd.get('secret') }) });
+      const data = await saved.json();
+      if (!saved.ok) throw Error(data.error || 'Не удалось подключить Google Таблицу.');
+      toast('Google Таблица подключена. Сверка запущена.');
+    }, { submitLabel: 'Подключить', footer: connected ? btn('Сверить сейчас', 'google-workbook-retry', 'refresh') : '' });
+  }
+  if (action === 'google-workbook-retry') {
+    const response = await fetch('/api/google-workbook', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ retry: true }) });
+    if (!response.ok) throw Error('Не удалось запустить сверку.');
+    closeModal(); toast('Сверка с Google Таблицей запущена.'); return;
+  }
   if (action === 'excel-sync-key') {
     return modal('Ключ для переноса в Excel', 'Новый ключ заменяет предыдущий ключ постоянного переноса. Введите его только в установщике Windows.', '<div data-excel-key role="status"></div>', async (_fd, form) => {
       const button = form.querySelector('button[type="submit"]');

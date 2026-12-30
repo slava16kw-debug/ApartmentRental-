@@ -9,6 +9,7 @@ import { handleReminderPush } from '../server/reminder-push.js';
 import { handleTelegram } from '../server/telegram-bot.js';
 import { handlePortfolio } from '../server/portfolio-api.js';
 import { handleJanuaryExcel } from '../server/january-excel-sync.js';
+import { handleGoogleWorkbook, syncGoogleWorkbook } from '../server/google-workbook-sync.js';
 const publicAssets = new Map(Object.entries(JSON.parse(publicFiles)).map(([path, file]) => [path, {
   contentType: file.contentType,
   body: Uint8Array.from(atob(file.body), character => character.charCodeAt(0)),
@@ -22,6 +23,18 @@ const worker = {
     // This shared family workspace is intentionally deployed behind owner-private
     // Sites authentication. It must not be deployed to a public Worker endpoint.
     if (env.PRIVATE_SITE !== 'true') return json({ error: 'Не настроен приватный доступ приложения.' }, 503);
+    const onSaved = async snapshot => {
+      const sync = syncGoogleWorkbook(env.DB, snapshot).catch(() => {});
+      if (ctx?.waitUntil) ctx.waitUntil(sync);
+      else await sync;
+    };
+    if (url.pathname === '/api/google-workbook') {
+      return handleGoogleWorkbook(request, env.DB, async () => {
+        const response = await worker.fetch(new Request(new URL('/api/portfolio', url)), env);
+        if (!response.ok) throw Error('Portfolio unavailable');
+        return response.json();
+      }, ctx);
+    }
     if (['/api/excel-january', '/api/excel-january/key', '/api/excel-sync', '/api/excel-sync/key'].includes(url.pathname)) {
       return handleJanuaryExcel(request, env.DB, async () => {
         const response = await worker.fetch(new Request(new URL('/api/portfolio', url)), env);
@@ -53,7 +66,7 @@ const worker = {
       });
     }
     if (url.pathname.startsWith('/api/')) {
-      if (url.pathname === '/api/portfolio' && env.BLOB_READ_WRITE_TOKEN) return handlePortfolio(request, { token: env.BLOB_READ_WRITE_TOKEN, writeLocked: env.RENTAL_DATA_MIGRATION_LOCK === 'true' });
+      if (url.pathname === '/api/portfolio' && env.BLOB_READ_WRITE_TOKEN) return handlePortfolio(request, { token: env.BLOB_READ_WRITE_TOKEN, writeLocked: env.RENTAL_DATA_MIGRATION_LOCK === 'true', onSaved });
       if (url.pathname === '/api/portfolio' && request.method === 'PUT' && env.RENTAL_DATA_MIGRATION_LOCK === 'true') return json({ error: 'Обновляем хранилище. Сохраните запись ещё раз через минуту.' }, 503);
       if (!env.DB) return json({ error: 'Хранилище ещё подключается. Повторите попытку через минуту.' }, 503);
       if (url.pathname === '/api/health') return json({ ok: true, storage: 'D1', version: '0.1.0' });
@@ -82,6 +95,7 @@ const worker = {
           const updatedAt = new Date().toISOString();
           const result = await env.DB.prepare('UPDATE portfolio SET data = ?, revision = revision + 1, updated_at = ? WHERE id = 1 AND revision = ? RETURNING revision').bind(JSON.stringify(body.state), updatedAt, body.revision).first();
           if (!result) return json({ error: 'Данные изменились на другом устройстве. Обновите страницу и повторите действие.' }, 409);
+          await onSaved({ revision: result.revision, state: body.state });
           return json({ revision: result.revision, updatedAt });
         }
         return json({ error: 'Метод не поддерживается.' }, 405);

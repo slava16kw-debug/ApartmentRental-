@@ -3,7 +3,7 @@ import { createBlobStore } from './blob-store.js';
 
 const HEADERS = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin' };
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: HEADERS });
-export async function handlePortfolio(request, { token, writeLocked = false, authProvider = 'chatgpt', store = token ? createBlobStore(token) : null }) {
+export async function handlePortfolio(request, { token, writeLocked = false, authProvider = 'chatgpt', store = token ? createBlobStore(token) : null, onSaved }) {
   if (!store) return json({ error: 'Приватное хранилище ещё не подключено.' }, 503);
   try {
     if (request.method === 'GET') {
@@ -21,6 +21,7 @@ export async function handlePortfolio(request, { token, writeLocked = false, aut
     if (!Number.isInteger(body.revision) || body.revision < 0) return json({ error: 'Обновите страницу перед сохранением.' }, 400);
     try { validateState(body.state); } catch (error) { return json({ error: error.message || 'Проверьте введённые данные.' }, 400); }
     const saved = await store.save(body.revision, body.state);
+    if (saved) await onSaved?.({ revision: saved.revision, state: body.state });
     return saved ? json(saved) : json({ error: 'Данные изменились на другом устройстве. Обновите страницу и повторите действие.' }, 409);
   } catch (error) {
     if (error instanceof SyntaxError) return json({ error: 'Не удалось прочитать запись. Проверьте формат данных.' }, 400);

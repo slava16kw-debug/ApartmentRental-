@@ -2,7 +2,7 @@ import { isDate, today } from '../src/domain.js';
 import { actionFromCommand, applyTelegramDraft, describeAction, helpText, reminderText, telegramReminderSamples } from './telegram-actions.js';
 import { previousReportMonth, scheduledTelegramReports, telegramReport, textReportCommand } from './telegram-reports.js';
 import { telegramNotices, telegramNoticeExamples, telegramVerificationExamples } from './telegram-notices.js';
-import { applyMeterAlbum, recognizeMeterAlbum } from './telegram-meter-album.js';
+import { applyMeterAlbum, meterAddress, meterAlbumContext, recognizeMeterAlbum } from './telegram-meter-album.js';
 import { voiceCommand } from './telegram-voice.js';
 import { recognizeTelegramPhoto } from './telegram-vision.js';
 
@@ -37,6 +37,7 @@ function publicStatus(config) {
     pairWindow: Boolean(pairCode),
     lastDelivery: config.lastDelivery || null,
     lastVoice: config.lastVoice || null,
+    lastMeterAlbum: config.lastMeterAlbum || null,
     webhook: Boolean(config.webhookUrl),
     lastReportReply: config.lastReportReply || null,
     pairCommand: pairCode ? '/pair ' + pairCode : null,
@@ -110,23 +111,40 @@ async function collectMeterPhotos(config, message, send, telegram, portfolio) {
     reply: meterReply ? reply.text.slice(0, 700) : '', replyBot: meterReply ? reply.from.id : null,
   });
   if (batch.photos.length < 3) return true;
+  const { state } = await portfolio.read();
+  const messages = batch.photos;
+  if (!meterAlbumContext(state, messages, config.botId).property && config.meterAddress?.expires > now) {
+    messages[0].caption += '\n' + config.meterAddress.caption;
+  }
+  if (meterAlbumContext(state, messages, config.botId).property) {
+    await prepareMeterAlbum(config, messages, send, telegram, state);
+    delete config.unassignedMeterAlbum;
+  } else {
+    config.unassignedMeterAlbum = { photos: messages, expires: now + 60 * 60_000 };
+    await send('Получил три фотографии. Напишите адрес или номер квартиры. Если показания на другой месяц, добавьте дату в формате ГГГГ-ММ-ДД.');
+  }
+  delete config.meterAddress;
+  config.meterGroups = config.meterGroups.filter(item => item.group !== group);
+  if (message.media_group_id) config.finishedMeterGroups = [...(config.finishedMeterGroups || []).slice(-19), group];
+  return true;
+}
+
+async function prepareMeterAlbum(config, photos, send, telegram, state) {
   let draft;
   try {
-    const { state } = await portfolio.read();
-    draft = await recognizeMeterAlbum(batch.photos, state, telegram, config);
+    draft = await recognizeMeterAlbum(photos, state, telegram, config);
   } catch (error) {
     const expected = /^(Для распознавания|Фото слишком|Сервис распознавания|Не удалось|Не смог)/.test(error.message);
     await send(expected ? error.message : 'Не удалось обработать фотографии. Отправьте три фото одним альбомом.');
   }
   if (draft) {
+    const now = Date.now();
     const code = crypto.randomUUID().slice(0, 8);
     await send(`Проверьте три показания\n${draft.summary}\n\nЗаписать все три: /yes ${code}\nОтменить: /cancel ${code}`);
     config.meterDrafts = [...(config.meterDrafts || []).filter(item => item.expires > now).slice(-5),
       { ...draft, code, id: 'tg-meter-' + crypto.randomUUID(), expires: now + 72 * 60 * 60_000 }];
+    config.lastMeterAlbum = { status: 'review', summary: draft.summary, at: new Date().toISOString() };
   }
-  config.meterGroups = config.meterGroups.filter(item => item.group !== group);
-  if (message.media_group_id) config.finishedMeterGroups = [...(config.finishedMeterGroups || []).slice(-19), group];
-  return true;
 }
 
 async function processMessage(config, update, telegram, portfolio) {
@@ -172,6 +190,7 @@ async function processMessage(config, update, telegram, portfolio) {
         }
       }
       await send(`${added ? 'Показания сохранены в годовой таблице Rental Apart KW.' : 'Эти показания уже записаны.'}\n\n${meterDraft.summary}`);
+      config.lastMeterAlbum = { status: added ? 'saved' : 'already_saved', summary: meterDraft.summary, at: new Date().toISOString() };
     } else {
       await send('Черновик показаний отменён.');
     }
@@ -181,6 +200,8 @@ async function processMessage(config, update, telegram, portfolio) {
   if (content === '/cancel') {
     await send('Черновик отменён.');
     delete config.pending;
+    delete config.unassignedMeterAlbum;
+    delete config.meterAddress;
     return;
   }
   const { state, revision } = await portfolio.read();
@@ -249,6 +270,25 @@ async function processMessage(config, update, telegram, portfolio) {
     await send('Сохранено в Rental Apart KW.\n' + draft.summary);
     delete config.pending;
     return;
+  }
+  if (message.text && !content.startsWith('/')) {
+    const property = meterAddress(state, content);
+    if (property) {
+      const date = content.match(/\b20\d{2}-\d{2}-\d{2}\b/)?.[0];
+      if (date && !isDate(date)) { await send('Проверьте дату показаний.'); return; }
+      const address = property.address || property.title;
+      const caption = `${address}${date ? '\n' + date : ''}`;
+      const album = config.unassignedMeterAlbum;
+      if (album?.expires > Date.now()) {
+        album.photos[0].caption += '\n' + caption;
+        await prepareMeterAlbum(config, album.photos, send, telegram, state);
+        delete config.unassignedMeterAlbum;
+      } else {
+        config.meterAddress = { caption, expires: Date.now() + 60 * 60_000 };
+        await send(`Квартира: ${address}. Отправьте три фото счётчиков одним альбомом.`);
+      }
+      return;
+    }
   }
   let draft;
   let summary;

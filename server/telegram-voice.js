@@ -1,7 +1,63 @@
 import { monthOf, today } from '../src/domain.js';
-import { resolveNamedReportMonth } from './telegram-reports.js';
+import { resolveNamedReportMonth, textReportCommand } from './telegram-reports.js';
 
 const guidance = 'Голосом можно запросить отчёт за месяц или год, спросить о сроках, продиктовать платёж или показание. Для записи назовите квартиру и значение.';
+
+const maxVoiceBytes = 3_000_000;
+
+function voiceFileUrl(token, path) {
+  if (typeof path !== 'string' || path.length > 300 ||
+      !path.split('/').every(part => /^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/.test(part))) {
+    throw Object.assign(Error('Invalid Telegram file path'), { reason: 'telegram_file_path' });
+  }
+  return new URL(path, `https://api.telegram.org/file/bot${token}/`);
+}
+
+function audioFormat(audio) {
+  const header = new Uint8Array(audio, 0, Math.min(12, audio.byteLength));
+  const signature = String.fromCharCode(...header);
+  if (signature.startsWith('OggS')) return ['voice.ogg', 'audio/ogg'];
+  if (signature.startsWith('RIFF') && signature.endsWith('WAVE')) return ['voice.wav', 'audio/wav'];
+  if (signature.slice(4, 8) === 'ftyp') return ['voice.m4a', 'audio/mp4'];
+  if (signature.startsWith('ID3') || (header[0] === 255 && (header[1] & 224) === 224)) return ['voice.mp3', 'audio/mpeg'];
+  if (signature.startsWith('fLaC')) return ['voice.flac', 'audio/flac'];
+  if (header[0] === 26 && header[1] === 69 && header[2] === 223 && header[3] === 163) return ['voice.webm', 'audio/webm'];
+  throw Object.assign(Error('Unsupported audio data'), { reason: 'telegram_file_format' });
+}
+
+async function downloadVoice(voice, telegram, token) {
+  let failure;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let stage = 'telegram_file_lookup';
+    try {
+      const file = await telegram('getFile', { file_id: voice.file_id });
+      const url = voiceFileUrl(token, file?.file_path);
+      stage = 'telegram_file_download';
+      const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(6000) });
+      if (!response.ok) {
+        const reason = 'telegram_file_http_' + response.status;
+        if (attempt === 0 && (response.status === 404 || response.status === 429 || response.status >= 500)) {
+          failure = Object.assign(Error('Telegram download failed'), { reason });
+          continue;
+        }
+        throw Object.assign(Error('Telegram download failed'), { reason });
+      }
+      if (Number(response.headers.get('Content-Length')) > maxVoiceBytes) {
+        throw Object.assign(Error('Voice too large'), { reason: 'telegram_file_size' });
+      }
+      const audio = await response.arrayBuffer();
+      if (!audio.byteLength || audio.byteLength > maxVoiceBytes) {
+        throw Object.assign(Error('Unsupported voice size'), { reason: 'telegram_file_size' });
+      }
+      const [filename, type] = audioFormat(audio);
+      return { blob: new Blob([audio], { type }), filename };
+    } catch (error) {
+      if (error.reason) throw error;
+      failure = Object.assign(Error('Telegram file unavailable'), { reason: stage });
+    }
+  }
+  throw failure;
+}
 
 export async function voiceCommand(voice, state, telegram, token, key) {
   if (!key) throw Error('Для обработки голосовых нужен ключ OpenAI в настройках Telegram.');
@@ -10,17 +66,9 @@ export async function voiceCommand(voice, state, telegram, token, key) {
   }
   let stage = 'telegram_file';
   try {
-    const file = await telegram('getFile', { file_id: voice.file_id });
-    const path = file.file_path || '';
-    if (!/^voice\/[\w.-]+\.(oga|ogg|opus)$/.test(path)) throw Error('Unsupported voice file');
-    const response = await fetch(`https://api.telegram.org/file/bot${token}/${path}`, {
-      redirect: 'error', signal: AbortSignal.timeout(8000),
-    });
-    if (!response.ok) throw Error('Voice unavailable');
-    const audio = await response.arrayBuffer();
-    if (!audio.byteLength || audio.byteLength > 3_000_000) throw Error('Unsupported voice size');
+    const { blob, filename } = await downloadVoice(voice, telegram, token);
     const form = new FormData();
-    form.set('file', new Blob([audio], { type: 'audio/ogg' }), 'voice.ogg');
+    form.set('file', blob, filename);
     form.set('model', 'gpt-4o-mini-transcribe');
     form.set('language', 'ru');
     const headers = { Authorization: `Bearer ${key}` };
@@ -34,6 +82,8 @@ export async function voiceCommand(voice, state, telegram, token, key) {
 
     const day = today();
     stage = 'intent';
+    const report = textReportCommand(text, day);
+    if (report) return report;
     const result = await fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
       redirect: 'error', signal: AbortSignal.timeout(10000),
@@ -61,6 +111,12 @@ export async function voiceCommand(voice, state, telegram, token, key) {
     const data = await result.json();
     const command = JSON.parse(data.choices[0].message.content).command;
     if (typeof command === 'string' && /^\/(due|month|year|pay|meter)(?:[ \t][^\r\n]{1,160})?$/.test(command)) return resolveNamedReportMonth(text, command.trim(), day);
-  } catch { /* A failed voice request must never change the portfolio. */ }
+  } catch (error) {
+    const reason = error.reason || stage;
+    const detail = reason.startsWith('telegram_file')
+      ? 'Не удалось скачать голосовое из Telegram. Запишите и отправьте его ещё раз.'
+      : 'Не удалось обработать голосовое сообщение. ' + guidance;
+    throw Object.assign(Error(detail), { reason });
+  }
   throw Object.assign(Error('Не удалось обработать голосовое сообщение. ' + guidance), { reason: stage });
 }

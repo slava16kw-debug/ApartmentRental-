@@ -186,7 +186,10 @@ async function processMessage(config, update, telegram, portfolio) {
   const { state, revision } = await portfolio.read();
   if (message.voice) {
     // Keep a delivery receipt without storing the audio or its transcript.
-    config.lastVoice = { status: 'received', at: new Date().toISOString() };
+    config.lastVoice = {
+      status: 'received', at: new Date().toISOString(),
+      telegramSentAt: Number.isSafeInteger(message.date) && message.date > 0 ? new Date(message.date * 1000).toISOString() : null,
+    };
     try {
       content = await voiceCommand(message.voice, state, telegram, config.token, config.visionKey);
       config.lastVoice.status = 'recognized';
@@ -216,7 +219,7 @@ async function processMessage(config, update, telegram, portfolio) {
     config.lastReportReply = {
       period, at: config.lastDelivery, messageId: reply.message_id, source: message.voice ? 'voice' : 'text',
     };
-    if (message.voice) config.lastVoice = { status: 'report_sent', ...config.lastReportReply };
+    if (message.voice) config.lastVoice = { ...config.lastVoice, status: 'report_sent', ...config.lastReportReply };
     return;
   }
   if (content === '/due') {
